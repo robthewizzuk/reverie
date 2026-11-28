@@ -130,10 +130,9 @@ async function init(hotwords = DEFAULT_HOTWORDS) {
     ort.InferenceSession.create(joinBuf, opts),
   ]);
 
-  // Auto-detect Silero VAD v5 vs v4 tensor layout
+  // Auto-detect Silero VAD v5 vs v4 tensor layout (v5 at 16 kHz always expects 64-sample context + 512-sample frame = 576)
   vadIsV5 = vadSess.inputNames.includes('state');
-  const inMeta = vadSess.inputMetadata?.find(m => m.name === 'input');
-  vadExpectsCtx = vadIsV5 && inMeta?.shape?.[1] === VAD_FRAME + VAD_CTX;
+  vadExpectsCtx = vadIsV5;
   resetVadState();
 
   // Auto-detect Zipformer-1 encoder input chunk size & cache tensors from ONNX metadata

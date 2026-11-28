@@ -35,6 +35,8 @@ const norm = s => String(s).toLowerCase().replace(/[^\p{L}\p{N}' ]+/gu, ' ').rep
 const ua = typeof navigator !== 'undefined' ? navigator.userAgent : '';
 /** Edge (desktop and phone): its recogniser ignores a track and the device flag, so it starts at the plain way. */
 const EDGE = /\bEdg(e|A|iOS)?\//.test(ua) || !!navigator.userAgentData?.brands?.some(b => /Edge/.test(b.brand));
+/** Android Chrome: SpeechRecognizer holds an exclusive hardware mic lock and cannot run while getUserMedia is open. */
+const ANDROID = /Android/i.test(ua);
 const WAYS = ['track', 'own mic', 'plain', 'one at a time'];
 const AUDIO_WAIT = 4000;     // ms from start to the recogniser's audiostart before that way counts as not working
 const QUICK_END = 1500;      // a session that ends this soon with nothing heard counts as a failure
@@ -48,7 +50,7 @@ export class Listener {
     this.listening = false; this.want = false; this.rec = null; this.local = false;
     this.usingLocal = false;      // true once Silero VAD + Zipformer 20M owns transcription
     this.onProblem = onProblem; this.onNote = onNote;
-    this.firstWay = this.way = EDGE ? 2 : 0;      // index into WAYS (Edge: straight to the plain way)
+    this.firstWay = this.way = (EDGE || ANDROID) ? 2 : 0;      // index into WAYS (Edge/Android: straight to plain)
     this.fails = 0;               // failures in a row at this way
     this.log = [];
     this._localStt = WANT_LOCAL ? new LocalStt({
@@ -66,11 +68,15 @@ export class Listener {
         if (t) this.finished(t);
       },
       onFailed: () => {
-        if (this.usingLocal) {
-          this.usingLocal = false;
-          if (this.want && R) this.listen();
-          else if (this.want) this.fail('broken');
-        } else if (this.want && !this.rec && !R) {
+        const wasLocal = this.usingLocal;
+        this.usingLocal = false;
+        // Release getUserMedia stream so Android/browser SpeechRecognition regains exclusive hardware mic access
+        if (WAYS[this.way] !== 'track') this.release();
+        if (this.want && R && (wasLocal || !this.rec)) {
+          this.way = this.firstWay;
+          this.fails = 0;
+          this.listen();
+        } else if (this.want && !R) {
           this.fail('broken');
         }
       },
@@ -79,7 +85,7 @@ export class Listener {
     this.available = (!!R || !!this._localStt) && !navigator.webdriver;
     /** Why it stopped for good, if it did: 'denied' (no microphone allowed), 'unavailable', 'broken' or null. */
     this.problem = this.available ? null : 'unavailable';
-    this.note(`recogniser ${this._localStt ? 'Silero VAD + Zipformer 20M' : ''}${this._localStt && R ? ' + ' : ''}${R ? (window.SpeechRecognition ? 'SpeechRecognition' : 'webkitSpeechRecognition') : (this._localStt ? '' : 'none')}, ${EDGE ? 'Edge' : 'not Edge'}, language ${language}`);
+    this.note(`recogniser ${this._localStt ? 'Silero VAD + Zipformer 20M' : ''}${this._localStt && R ? ' + ' : ''}${R ? (window.SpeechRecognition ? 'SpeechRecognition' : 'webkitSpeechRecognition') : (this._localStt ? '' : 'none')}, ${EDGE ? 'Edge' : ANDROID ? 'Android' : 'not Edge'}, language ${language}`);
   }
 
   note(what) {
@@ -95,20 +101,37 @@ export class Listener {
   setBotSpeaking(on) { this._localStt?.setBotSpeaking(on); }
 
   /** Switch seamlessly from browser SpeechRecognition to local Silero VAD + Zipformer 20M once models are ready. */
-  _activateLocal() {
+  async _activateLocal() {
     if (!this.want || !this._localStt?.ready || this._localStt.failed) return;
-    if (!this.stream?.getAudioTracks().some(t => t.readyState === 'live')) return;
     if (this.rec) {
       const r = this.rec; this.rec = null; r.onend = null; r.onresult = null; r.onerror = null;
       try { r.abort(); } catch { /* gone */ }
     }
     clearTimeout(this.watch);
+    // On Android we released getUserMedia while models downloaded so browser STT could use the mic; re-acquire now
+    if (!this.stream?.getAudioTracks().some(t => t.readyState === 'live')) {
+      try {
+        this.stream = await navigator.mediaDevices.getUserMedia({ audio: { echoCancellation: true, noiseSuppression: true, autoGainControl: true } });
+        this._startVad(this.stream);
+      } catch (e) {
+        this.note(`local STT mic re-acquire failed: ${e?.message || e}`);
+        if (this.want && R) this.listen();
+        return;
+      }
+    }
+    if (!this.want) { this.release(); return; }
+    const ok = this._localStt.active || await this._localStt.start(this.stream);
+    if (!ok) {
+      this.note('local STT audio capture unavailable: falling back to browser recogniser');
+      this.release();
+      if (this.want && R) { this.way = this.firstWay; this.fails = 0; this.listen(); }
+      return;
+    }
     this.usingLocal = true;
     this.local = true;
     this.listening = true;
     this.text = '';
     this.early = '';
-    if (!this._localStt.active) this._localStt.start(this.stream);
     this.note('switched to local Silero VAD + Zipformer 20M');
   }
 
@@ -123,15 +146,17 @@ export class Listener {
       const t = this.stream.getAudioTracks()[0];
       this.micAllowed = true;
       this.note(`microphone allowed: "${t?.label || 'unnamed'}", ${t?.readyState}${t?.muted ? ', muted' : ''}`);
-      this._startVad(this.stream);
-      // Kick off local Silero VAD + Zipformer 20M (cached in browser after first load)
-      if (this._localStt && !this._localStt.failed) {
-        this._localStt.warmup();
-        await this._localStt.start(this.stream);
+      // Kick off local Silero VAD + Zipformer 20M download/init in the background worker
+      if (this._localStt && !this._localStt.failed) this._localStt.warmup();
+      // On Android, holding getUserMedia open blocks Chrome's SpeechRecognition hardware mic access.
+      // Only hold the stream now if local STT is already ready, or if we're not on Android (or no browser STT exists).
+      const useStreamNow = (this._localStt && !this._localStt.failed && (this._localStt.ready || !ANDROID || !R)) || WAYS[this.way] === 'track';
+      if (useStreamNow) {
+        this._startVad(this.stream);
+        if (this._localStt && !this._localStt.failed) await this._localStt.start(this.stream);
+      } else {
+        this.release();
       }
-      // (only keep stream if local STT needs it or browser track mode uses it)
-      const keepStream = (this._localStt && !this._localStt.failed) || WAYS[this.way] === 'track';
-      if (!keepStream) this.release();
     } catch (e) {
       this.note(`microphone refused: ${e?.name} ${e?.message || ''}`);
       if (e?.name === 'NotAllowedError' || e?.name === 'SecurityError') { this.problem = 'denied'; this.available = false; return false; }
@@ -140,7 +165,7 @@ export class Listener {
     this.want = true; this.problem = null; this.fails = 0;
     // If Silero VAD + Zipformer 20M is already cached & ready, use it directly without starting browser STT
     if (this._localStt?.ready && !this._localStt.failed && this.stream) {
-      this._activateLocal();
+      await this._activateLocal();
       return true;
     }
     if (!R) {
