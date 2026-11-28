@@ -175,6 +175,16 @@ export class LocalStt {
 
       this._ctx = ctx; this._src = src; this._node = node; this._sink = sink;
       this.active = true;
+      if (ctx.state === 'suspended' && typeof window !== 'undefined') {
+        const unlock = () => {
+          if (this._ctx && this._ctx.state === 'suspended') this._ctx.resume().catch(() => {});
+          if (!this._ctx || this._ctx.state === 'running') this._clearUnlock();
+        };
+        this._unlock = unlock;
+        window.addEventListener('pointerdown', unlock, { passive: true });
+        window.addEventListener('touchstart', unlock, { passive: true });
+        window.addEventListener('keydown', unlock, { passive: true });
+      }
       return true;
     } catch (e) {
       this.onNote?.(`local STT audio capture failed: ${e?.message || e}`);
@@ -203,7 +213,16 @@ export class LocalStt {
     if (this._worker && this.ready) this._worker.postMessage({ type: 'reset' });
   }
 
+  _clearUnlock() {
+    if (!this._unlock || typeof window === 'undefined') return;
+    window.removeEventListener('pointerdown', this._unlock);
+    window.removeEventListener('touchstart', this._unlock);
+    window.removeEventListener('keydown', this._unlock);
+    this._unlock = null;
+  }
+
   stopAudio() {
+    this._clearUnlock();
     this.active = false;
     this.vadProb = 0; this.speaking = false; this.rms = 0;
     try { this._src?.disconnect(); } catch {}
