@@ -37,6 +37,8 @@ const ua = typeof navigator !== 'undefined' ? navigator.userAgent : '';
 const EDGE = /\bEdg(e|A|iOS)?\//.test(ua) || !!navigator.userAgentData?.brands?.some(b => /Edge/.test(b.brand));
 /** Android Chrome: SpeechRecognizer holds an exclusive hardware mic lock and cannot run while getUserMedia is open. */
 const ANDROID = /Android/i.test(ua);
+/** Mobile phones/tablets: speaker and mic sit in the same chassis and WebAudio TTS isn't AEC-cancelled, so use half-duplex while Reverie speaks. */
+const MOBILE = /Android|iPhone|iPad|iPod/i.test(ua);
 const WAYS = ['track', 'own mic', 'plain', 'one at a time'];
 const AUDIO_WAIT = 4000;     // ms from start to the recogniser's audiostart before that way counts as not working
 const QUICK_END = 1500;      // a session that ends this soon with nothing heard counts as a failure
@@ -49,6 +51,8 @@ export class Listener {
     this.early = '';              // words taken as said by settle() that the recogniser hasn't given as final yet
     this.listening = false; this.want = false; this.rec = null; this.local = false;
     this.usingLocal = false;      // true once Silero VAD + Zipformer 20M owns transcription
+    this._botSpeaking = false;
+    this._resumeT = null;
     this.onProblem = onProblem; this.onNote = onNote;
     this.firstWay = this.way = (EDGE || ANDROID) ? 2 : 0;      // index into WAYS (Edge/Android: straight to plain)
     this.fails = 0;               // failures in a row at this way
@@ -57,12 +61,12 @@ export class Listener {
       onNote: msg => this.note(msg),
       onReady: () => this._activateLocal(),
       onPartial: text => {
-        if (!this.usingLocal || !this.want) return;
+        if (!this.usingLocal || !this.want || (MOBILE && this._botSpeaking)) return;
         const t = norm(text);
         if (t && t !== this.text) { this.text = t; this.textAt = performance.now(); }
       },
       onFinal: text => {
-        if (!this.usingLocal || !this.want) return;
+        if (!this.usingLocal || !this.want || (MOBILE && this._botSpeaking)) return;
         const t = norm(text);
         this.text = '';
         if (t) this.finished(t);
@@ -75,7 +79,7 @@ export class Listener {
         if (this.want && R && (wasLocal || !this.rec)) {
           this.way = this.firstWay;
           this.fails = 0;
-          this.listen();
+          if (!(MOBILE && this._botSpeaking)) this.listen();
         } else if (this.want && !R) {
           this.fail('broken');
         }
@@ -97,8 +101,29 @@ export class Listener {
   /** Update Reverie-specific hotwords (pet name, room items, etc.) boosted by Zipformer 20M. */
   setHotwords(words) { this._localStt?.setHotwords(words); }
 
-  /** Inform local Silero VAD when Reverie is speaking so faint speaker bleed doesn't trigger self-ducking or loops. */
-  setBotSpeaking(on) { this._localStt?.setBotSpeaking(on); }
+  /** Inform STT when Reverie is speaking: raises VAD echo guard on desktop, and pauses/hard-mutes on mobile speakerphone. */
+  setBotSpeaking(on) {
+    const b = !!on;
+    this._localStt?.setBotSpeaking(b, MOBILE);
+    if (b === this._botSpeaking) return;
+    this._botSpeaking = b;
+    if (!MOBILE) return;
+    clearTimeout(this._resumeT);
+    if (b) {
+      // Mobile half-duplex: pause browser SpeechRecognition & clear any partial/queued echo while Reverie talks
+      this.text = ''; this.early = ''; this.said.length = 0;
+      if (this.rec) {
+        const r = this.rec; this.rec = null; r.onend = null; r.onresult = null; r.onerror = null;
+        clearTimeout(this.watch);
+        try { r.abort(); } catch { /* gone */ }
+      }
+    } else if (this.want && !this.usingLocal && !this.rec && R) {
+      // Resume browser SpeechRecognition after room reverb dies down (~450 ms)
+      this._resumeT = setTimeout(() => {
+        if (this.want && !this._botSpeaking && !this.usingLocal && !this.rec) this.listen();
+      }, 450);
+    }
+  }
 
   /** Switch seamlessly from browser SpeechRecognition to local Silero VAD + Zipformer 20M once models are ready. */
   async _activateLocal() {
@@ -197,6 +222,7 @@ export class Listener {
 
   /** Current mic energy / neural VAD level (0..1) for instant barge-in ducking & mic pulse ring. */
   get voiceLevel() {
+    if (MOBILE && this._botSpeaking) return 0;
     if (this._localStt?.active && this._localStt.ready) {
       return Math.max(this._localStt.rms, this._localStt.vadProb * .22);
     }
@@ -210,6 +236,7 @@ export class Listener {
 
   /** True when Silero VAD (or RMS fallback before models load) detects human speech. */
   get speakingNow() {
+    if (MOBILE && this._botSpeaking) return false;
     if (this._localStt?.active && this._localStt.ready) return this._localStt.speaking;
     return this.voiceLevel > .045;
   }
@@ -249,7 +276,7 @@ export class Listener {
   }
 
   listen() {
-    if (this.usingLocal || !R) return this.listening;
+    if (this.usingLocal || !R || (MOBILE && this._botSpeaking)) return this.listening;
     const way = WAYS[this.way], rec = new R(), t0 = performance.now();
     let audio = false, heard = false, empty = 0;
     rec.lang = this.language; rec.continuous = way !== 'one at a time'; rec.interimResults = true; rec.maxAlternatives = 1;
@@ -346,7 +373,7 @@ export class Listener {
 
   stop() {
     this.want = false; this.listening = false; this.usingLocal = false; this.text = ''; this.early = '';
-    clearTimeout(this.watch); this.release();
+    clearTimeout(this.watch); clearTimeout(this._resumeT); this.release();
     if (this.rec) { try { this.rec.abort(); } catch { /* gone */ } this.rec = null; }
     this.note('stopped');
   }
