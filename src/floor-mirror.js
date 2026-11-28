@@ -100,7 +100,8 @@ export function makeFloorMirror({ brassMat, woodMat, x = -1.05, z = -.42, ry = .
             import('../engine/node_modules/three/build/three.webgpu.js'),
             import('../engine/node_modules/three/build/three.tsl.js'),
           ]);
-          const refl = reflector({ resolutionScale: .65, bounces: false });
+          const mobile = typeof navigator !== 'undefined' && /Android|iPhone|iPad|iPod/i.test(navigator.userAgent);
+          const refl = reflector({ resolutionScale: .65, bounces: false, samples: 4 });
           glass.add(refl.target);
 
           // Three.js ReflectorBaseNode uses a forward-depth oblique near-plane clip formula, which inverts the clip
@@ -112,7 +113,7 @@ export function makeFloorMirror({ brassMat, woodMat, x = -1.05, z = -.42, ry = .
           const _view = new THREE.Vector3(), _look = new THREE.Vector3(), _targ = new THREE.Vector3();
           const _rotM = new THREE.Matrix4(), _invP = new THREE.Matrix4();
           const _plane = new THREE.Plane(), _C = new THREE.Vector4(), _Q = new THREE.Vector4();
-          const MIRROR_RES = 512;
+          const MIRROR_RES = mobile ? 640 : 1024;
           let inMirror = false, frameIdx = 0;
 
           base.updateBefore = function (frame) {
@@ -122,13 +123,13 @@ export function makeFloorMirror({ brassMat, woodMat, x = -1.05, z = -.42, ry = .
 
             const vc = this.getVirtualCamera(camera);
             const rt = this.getRenderTarget(vc);
-            // Keep a fixed crisp 512x512 RT so adaptive resolution changes never reallocate WebGPU textures/bind-groups
+            // Keep a fixed crisp MSAA RT so adaptive resolution changes never reallocate WebGPU textures/bind-groups
             if (rt.width !== MIRROR_RES || rt.height !== MIRROR_RES) rt.setSize(MIRROR_RES, MIRROR_RES);
             this.textureNode.value = rt.texture;
             if (this.depth) this.textureNode.getDepthNode().value = rt.depthTexture;
 
-            // Update reflection every 2nd frame once populated (30 fps reflection = half GPU load, zero queue stalls)
-            if (this.hasOutput && !this.forceUpdate && (++frameIdx & 1)) return;
+            // Full 60 fps on desktop; 30 fps throttle on mobile to keep thermals/queue smooth
+            if (mobile && this.hasOutput && !this.forceUpdate && (++frameIdx & 1)) return;
 
             inMirror = true;
             const { target } = this;
