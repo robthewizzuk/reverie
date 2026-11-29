@@ -80,7 +80,7 @@ export function cancelOwnVoice() {
       await two.setLocalDescription(answer); await one.setRemoteDescription(answer);
       const stream = await timeout(got, 3000, 'no track');
       for (const r of two.getReceivers()) { try { r.jitterBufferTarget = 0; } catch { /* older */ } try { r.playoutDelayHint = 0; } catch { /* older */ } }
-      el = new Audio(); el.autoplay = true; el.srcObject = stream;
+      el = new Audio(); el.autoplay = true; el.muted = true; el.srcObject = stream;   // (silent while it is checked: else that moment's sound is heard twice)
       await timeout(el.play(), 3000, 'the audio element would not play');
       await timeout(new Promise((ok, no) => {
         const look = () => { const s = one.connectionState; if (s === 'connected') ok(); else if (s === 'failed' || s === 'closed') no(new Error('loop ' + s)); };
@@ -90,7 +90,7 @@ export function cancelOwnVoice() {
       a.end.connect(dest);
       const b0 = await received(); await new Promise(r => setTimeout(r, 400));
       if (await received() <= b0) { try { a.end.disconnect(dest); } catch { /* ok */ } throw new Error('no sound came through'); }
-      try { a.end.disconnect(a.ctx.destination); } catch { /* ok */ }
+      el.muted = false; try { a.end.disconnect(a.ctx.destination); } catch { /* ok */ }
       echo.live = true; echo.why = 'on';
       console.info('[reverie] echo: Reverie\'s voice plays through the echo canceller (it can listen while it talks)');
       // if the loop ever fails (a device change, the tab put to sleep), the sound goes straight out again
