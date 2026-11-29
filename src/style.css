@@ -19,9 +19,16 @@ html, body { margin: 0; height: 100%; background: var(--bg); color: var(--ink); 
   padding: 10px 16px; border-radius: 18px; background: #1b120dcc; backdrop-filter: blur(8px); text-align: center; font-size: 17px; pointer-events: none; }
 #wake { position: absolute; left: 50%; bottom: 24px; transform: translateX(-50%); padding: 12px 22px; border: 0; border-radius: 999px;
   background: var(--accent); color: #241509; font: 600 16px system-ui, sans-serif; cursor: pointer; box-shadow: 0 6px 24px #0007; }
-#status, #timing, #perf { margin: 0; padding: 0 16px; min-height: 0; font-size: 13px; color: var(--soft); text-align: center; }
-#status:not(:empty) { padding: 6px 16px; }
+/* the status line and ?debug's lines sit over the room, so their coming and going never changes the room's size */
+#status { position: absolute; left: 50%; bottom: 24px; transform: translateX(-50%); width: max-content; max-width: calc(100% - 24px); margin: 0;
+  padding: 6px 14px; border-radius: 999px; background: #1b120dcc; backdrop-filter: blur(8px); font-size: 13px; color: var(--soft);
+  text-align: center; pointer-events: none; }
+#status:empty { display: none; }
 #status.error { color: #ffb4a0; }
+#stage:has(#gamebar:not([hidden])) #status { bottom: 64px; }
+#debug { position: absolute; left: 8px; right: 8px; top: 8px; pointer-events: none; }
+#timing, #perf { margin: 0 0 4px; padding: 2px 8px; border-radius: 8px; width: fit-content; max-width: 100%; background: #1b120daa;
+  font-size: 12px; color: var(--soft); }
 #timing:empty, #perf:empty { display: none; }
 #bar { display: flex; gap: 8px; padding: 10px 16px 14px; background: var(--bar); border-top: 1px solid var(--line); }
 #bar input { flex: 1; min-width: 0; height: 44px; padding: 0 16px; border-radius: 22px; border: 1px solid var(--line); background: #00000033; color: var(--ink); font-size: 16px; }
