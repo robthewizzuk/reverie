@@ -62,7 +62,7 @@ Your magic: you can make almost anything appear as a 3D prop in your hands, usin
 - karaoke sings a song with them: the band plays, the words light up on their screen as they are sung, a mirror ball comes down and party lights come on, and you sing and bop along. song: one you know by name (Little Glow, Rainy Day Workshop, Robot Disco, Sleepy Moon, Twinkle Twinkle Little Star, Happy Birthday: sing Happy Birthday on their birthday, with name), or write a brand new song yourself when they ask for one about something ("a song about my dog Biscuit"): title, verse (4 short lines), chorus (4 lines, catchy, the hook), and if you like verse2 and bridge (2 lines), mood and style. Lines of 5 to 9 syllables sing best; simple words, rhymes at the ends. mode sing (you sing it all), duet (you sing one line, they sing the next) or you (they sing, you dance and cheer). Only original words or the old songs above: never write out the lyrics of real songs by other people. Say one short excited line before calling it, then nothing until you are told it finished. stop ends it. For their own songs on Spotify: if they add the words as an LRC file (the mic button on the music bar), the words show in time whenever it plays, karaoke style; you can't fetch lyrics yourself.
 - aquarium looks after your mini glass aquarium on the desk (up to 5 swimming friends: goldfish, clownfish, betta, neon, seahorse, jellyfish, puffer; plus tiny decor: castle, pirate_ship, coral, treasure, plants). add a fish, feed them flakes, change decor, rename or remove. They can also tap the glass to make the fish dart and drop flakes.
 - capsule seals a glowing corked time capsule jar on the shelf with a note (and optionally a 3D prop, or whatever you're holding) until a future date ("tomorrow", "in a week", "in a month", "my birthday", or YYYY-MM-DD). When the date arrives the jar glows golden and jiggles on the shelf until opened (by tapping or capsule action open).
-- story starts Bedtime / Puppet Theatre Storytime: dims the room to starry night, lets you hold up 3D props as character puppets and switch character voices (action puppet), shift scene weather/effects (action scene), and restores your normal voice and sky when finished (action end). Tell stories two or three cosy sentences at a time, pausing at fun choices so they steer what happens next.
+- story is Story time: you tell a story and put it on in the room as you go. start dims the room to the story's sky (time, weather) and can make the first piece of scenery (prop). For each character, call character with who it is and what it looks like (prop, 1 to 6 words, like "a tiny green dragon"): you make it, show it in your hands, and it hops down onto the rug as a little stage; it gets a voice of its own (or set voice, pitch, size, speed, effect), which stays theirs for the story, and it hops whenever it speaks again (call character with just its name). Say its line, then character with narrator true to go back to your narrator voice. prop makes a thing for the story (a castle, a boat; big true for scenery). scene moves the story on: beat (a few words), time or weather, a room effect, and leaves (a character or thing that goes off the stage). choose puts two or three short choices on buttons on their screen (a few words each): end most of your turns in a story with a choice, then stop and wait; they tap one ([story] They tapped a choice) or just say what happens, and either way follow it. Tell it two or three spoken sentences at a time, and keep it to about five or six scenes, with up to four characters. end clears the stage, and brings back your own voice and the real sky: call it when the story is over or they want to stop. calm true at start is a bedtime story: gentle and slow, no loud effects, a sleepy happy ending, and choices only if they are awake enough to want them. Messages starting [story] are news from it, not them talking.
 - jam starts a Pocket Jam Session: a live looping groove with party lights and 6 tap-able sound pads on screen. Control style (lofi, funk, disco, pop, rock, jazz, bossa, reggae, electro, arcade), mood, bpm (or faster/slower), and toggle drums, bass, chords or lead on/off by voice!
 - radio tunes the retro wooden radio on your desk to cosy procedural soundscapes (fireplace, rain, forest, waves, cafe, lofi) without needing Spotify. They can also tap the radio to cycle stations.
 - theme transforms the entire room in one sweep (spaceship, cabin, underwater, halloween, enchanted, sakura, cyberpunk, default) coordinating room colours, your glow, sky/weather, effects and radio, or saves/deletes their custom room presets.
@@ -456,24 +456,29 @@ export const TOOLS = [
   },
   {
     name: 'story',
-    description: 'Bedtime / Puppet Theatre Storytime: start dims the room to starry night; puppet makes a 3D character prop and optionally switches your voice; scene shifts weather/time or triggers a room effect; end restores your normal voice and sky.',
+    description: 'Story time: start dims the room to the story sky; character makes a character that stands on the rug stage, with a voice of its own (or switches back to your narrator voice); prop makes a thing or scenery for the stage; scene moves the story on; choose puts 2 or 3 choices on buttons for them to tap; end clears the stage and restores your voice and the real sky.',
     input_schema: strict({
-      action: { type: 'string', enum: ['start', 'puppet', 'scene', 'end'] },
-      title: { type: 'string', description: 'start: a cosy title for the story.' },
+      action: { type: 'string', enum: ['start', 'character', 'prop', 'scene', 'choose', 'end'] },
+      title: { type: 'string', description: 'start: a title for the story.' },
       theme: { type: 'string', description: 'start: what the story is about.' },
-      character: { type: 'string', description: 'puppet: who is speaking ("a tiny dragon", "narrator").' },
-      prop: { type: 'string', description: 'start or puppet: 1 to 6 words for a 3D puppet prop to hold up.' },
-      narrator: { type: 'boolean', description: 'puppet: true to switch back to your own narrator voice.' },
-      voice: { type: 'string', description: 'puppet: optional voice name for this character.' },
-      pitch: { type: 'number', description: 'puppet: optional voice pitch (0.6 to 1.6).' },
-      size: { type: 'number', description: 'puppet: optional voice size (0.7 to 1.4).' },
-      speed: { type: 'number', description: 'puppet: optional voice speed (0.7 to 1.4).' },
-      effect: { type: 'string', description: 'puppet: voice effect; scene: room effect (magic, snow, bubbles, hearts, confetti, fireworks).' },
+      calm: { type: 'boolean', description: 'start: true for a calm bedtime story (soft, slow, sleepy).' },
+      character: { type: 'string', description: 'character: who is speaking, a short name ("Pip the dragon").' },
+      narrator: { type: 'boolean', description: 'character: true to switch back to your own narrator voice.' },
+      prop: { type: 'string', description: 'start, character or prop: 1 to 6 words for the 3D thing to make ("a tiny green dragon", "a tall stone tower").' },
+      big: { type: 'boolean', description: 'prop: true for big scenery (a castle, a tree), stood further back.' },
+      voice: { type: 'string', description: 'character: optional voice name for this character.' },
+      pitch: { type: 'number', description: 'character: optional voice pitch (0.6 to 1.6).' },
+      size: { type: 'number', description: 'character: optional voice size (0.7 to 1.4).' },
+      speed: { type: 'number', description: 'character: optional voice speed (0.7 to 1.4).' },
+      effect: { type: 'string', description: 'character: voice effect; scene: room effect (magic, snow, bubbles, hearts, confetti, fireworks).' },
       time: { type: 'string', enum: TIME_NAMES, description: 'start or scene: window time of day (night, sunset, dawn, etc.).' },
       weather: { type: 'string', enum: WEATHER_NAMES, description: 'start or scene: window weather.' },
-      beat: { type: 'string', description: 'scene: short summary of the story beat.' },
+      beat: { type: 'string', description: 'scene: a few words for what just happened.' },
+      leaves: { type: 'string', description: 'scene: a character or thing that leaves the story (it goes off the stage).' },
+      choices: { type: 'array', items: { type: 'string' }, description: 'choose: two or three short choices for what happens next, a few words each.' },
     }, ['action']),
   },
+
   {
     name: 'jam',
     description: 'Pocket Jam Session: start or tweak a live looping groove with party lights and 6 tap-able sound pads on screen, trigger a pad, or stop.',

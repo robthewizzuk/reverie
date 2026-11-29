@@ -35,6 +35,14 @@ function plan(body) {
   const results = Array.isArray(u.content) ? u.content.filter(b => b.type === 'tool_result') : [];
   if (results.length) {
     const r = String(results[0].content ?? '');
+    // (story time first: a made character's result says what was made, then who is speaking)
+    if (/^(Storytime started|A calm bedtime story started)/.test(r)) return { text: 'Once upon a time, a little dragon lived by a tall stone tower.', tools: [['story', { action: 'character', character: 'Pip', prop: 'a tiny green dragon' }]] };
+    if (/You are speaking as /.test(r)) return { text: 'Hello! I am Pip, and I want an adventure!', tools: [['story', { action: 'character', narrator: true }]] };
+    if (/^Back to your narrator voice/.test(r)) return { text: 'Should Pip fly to the moon, or dig for treasure?', tools: [['story', { action: 'choose', choices: ['Fly to the moon', 'Dig for treasure'] }]] };
+    if (/^Buttons for /.test(r)) return { text: 'Which shall it be?', tools: [] };
+    if (/now standing on the rug\.$/.test(r)) return { text: 'Look at that!', tools: [] };
+    if (/went off the stage|^Scene updated/.test(r)) return { text: 'And off they went.', tools: [] };
+    if (/^The story \(/.test(r)) return { text: 'The end!', tools: [] };
     if (/^weather in|location is not shared|did not answer/i.test(r)) return { text: 'Looks like a cosy day for staying in with me.', tools: [] };
     if (/^You (are now wearing|took off)/.test(r)) return { text: 'How do I look?', tools: [] };
     if (/^your voice is now/i.test(r)) return { text: 'How do I sound now?', tools: [] };
@@ -94,7 +102,13 @@ function plan(body) {
   let m0;
   // (a video on: the line about it rides at the top of what they said)
   const watching = /^\[watching[^\n]*\n/.exec(saidOf(u).replace(/^\[[a-z ]+[,:][^\]]*\]\s*/, ''))?.[0] || '';
-  const said = saidOf(u).replace(/^(\[[a-z ]+[,:][^\]]*\]\s*)?\[watching[^\n]*\n/, '$1').replace(/^\[[a-z ]+[,:][^\]]*\]\s*/, '').toLowerCase().replace(/^(\[(pet|mood|game|garden|achievement)\][^\n]*\n+)+(?=\S)/, '');
+  const said = saidOf(u).replace(/^(\[[a-z ]+[,:][^\]]*\]\s*)?\[watching[^\n]*\n/, '$1').replace(/^\[[a-z ]+[,:][^\]]*\]\s*/, '').toLowerCase().replace(/^(\[(pet|mood|game|garden|achievement|story)\][^\n]*\n+)+(?=\S)/, '');
+  if ((m0 = /^tell me a (bedtime )?story/.exec(said))) return { text: m0[1] ? 'Snuggle up.' : 'Ooh, story time!', tools: [['story', { action: 'start', title: 'Pip and the Moon', theme: 'a little dragon', prop: 'a tall stone tower', ...(m0[1] ? { calm: true } : {}) }]] };
+  if ((m0 = /^\[story\] they tapped a choice: "(.+?)"/.exec(said))) return { text: 'Off they go!', tools: [['story', { action: 'scene', beat: m0[1], time: 'dawn' }]] };
+  if (/^\[story\] they tapped (.+) on the stage/.test(said)) return { text: 'Hee hee, that tickles!', tools: [] };
+  if (/^the dragon flies away/.test(said)) return { text: 'Whoosh!', tools: [['story', { action: 'scene', beat: 'Pip flew home', leaves: 'Pip' }]] };
+  if (/^make a castle for the story/.test(said)) return { text: 'A castle!', tools: [['story', { action: 'prop', prop: 'a pink castle', big: true }]] };
+  if (/^(the end|end the story)/.test(said)) return { text: 'And they all lived happily ever after.', tools: [['story', { action: 'end' }]] };
   if (/^\[(reminder|timer)\]/.test(said)) return { text: /\[timer\]/.test(said) ? "Ding ding, time's up!" : 'Psst, it is time!', tools: [] };
   if ((m0 = /set a timer for (\d+(?:\.\d+)?) (seconds?|minutes?)(?: for (?:the )?(.+))?/.exec(said))) return { text: 'Timer coming up.', tools: [['reminder', { action: 'set', kind: 'timer', minutes: +m0[1] / (m0[2][0] === 's' ? 60 : 1), what: m0[3] || '' }]] };
   if ((m0 = /remind me at (\S+) to (.+)/.exec(said))) return { text: 'I will.', tools: [['reminder', { action: 'set', at: m0[1], what: m0[2] }]] };

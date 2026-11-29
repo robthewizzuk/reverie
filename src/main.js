@@ -400,7 +400,7 @@ async function boot() {
   world.addLine(() => aquarium.line());
   capsules = makeCapsules({ world, memory, onNews: quietNotice });
   world.addLine(() => capsules.line());
-  storytime = makeStorytime({ world, memory, onNews: (text, loud) => brain.notice(text, loud) });
+  storytime = makeStorytime({ world, memory, onNews: (text, loud) => brain.notice(text, loud), onPick: text => { wakeUp(); brain.hear(text, { at: performance.now(), news: true }); } });
   world.addLine(() => storytime.line());
   radio = makeRadio({ world, onNews: quietNotice });
   world.addLine(() => radio.line());
@@ -731,6 +731,7 @@ const looking = makeLook({
     if (!hit && radio?.tap(x, y, W, H)) return;
     if (!hit && clock?.tap(x, y, W, H)) return;
     if (hit === 'pet') achievements.track('pat');
+    if (hit === 'cast') storytime?.tapped(world.stage.tapped);
     if (hit === 'creature') { body.poke(); mood.fun('poke'); gs.sound.sounds.boing?.(); achievements.track('poke'); }
     else if (hit === 'prop') world.toss();
   },
