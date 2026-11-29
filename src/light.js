@@ -15,6 +15,9 @@ export const SHELF_LAMP = { x: -.94, y: 1.13, z: backZ(-.94, 1.13) + .28 };
 
 const CORE_LAMP = '#ff7020';     // the light its core casts, as made (moved with the glow colour)
 
+// the floor mirror's bounce stand-in (mirrorBounce): its light, and how much more of it the core's glow adds
+const MIRROR_BOUNCE = .4, MIRROR_CORE = .55;
+
 /**
  * Lights the room in view v around the creature. roomBox: { min, max } of the room inside its walls. Call after the
  * room and the creature are made (so the room's reflections reach its eyes, glass dome and the things on the desk).
@@ -64,6 +67,12 @@ export function lightRoom(v, creature, roomBox) {
   // its core: a warm light on its hands, on what it holds and on the rug in front of it, brighter as it glows
   const core = v.flash(0, .3, .3, { keep: true, col: creature.glowed(CORE_LAMP), i: .5, reach: 1.1 });
   const at = new gs.hd.THREE.Vector3(), swell = {};
+  // the floor mirror's stand-in for the rug's warm bounce on its belly: in the room that glow is the screen's bounce
+  // light (SSGI, liveBounce below), which the mirror's own drawing of the room doesn't have, so its underside came out
+  // dark in the mirror. A warm light just under the floor, at 0 for the room and turned up only while the mirror's
+  // picture is drawn (floor-mirror.js around): the floor faces away from it, its underside faces it.
+  const under = new gs.hd.THREE.PointLight('#ffcaa6', 0, 1, 2);
+  under.castShadow = false; v.scene.add(under);
 
   // a soft light from beside the camera, as a film crew lights a face: a bright point in each eye, the shade lifted
   v.faceLight(creature.face3d, { strength: .16, side: .35, up: .3, colour: '#fff6ec' });
@@ -114,9 +123,12 @@ export function lightRoom(v, creature, roomBox) {
         lampsDay[0] = mainLamp;
         v.placeLamps(lampsDay, 0, .4, 0, t);
       }
+      under.position.set(at.x, -.16, at.z - .22);   // (under the middle of its body: the core is on its front)
       // Keep the 4m shadow frustum centered on the room instead of jittering with Reverie's breathing
       s.follow(0, 0, 0);
     },
+    /** While the floor mirror's picture is drawn (on) and after (off): its stand-in for the rug's bounce light. */
+    mirrorBounce(on) { under.intensity = on ? (MIRROR_BOUNCE + MIRROR_CORE * creature.coreGlow * this.coreK) * (1 - .5 * this.night) : 0; },
     /** The core's light, after its glow colour changed. */
     recolour() { core.s.col = creature.glowed(CORE_LAMP); },
   };

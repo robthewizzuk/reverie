@@ -216,7 +216,8 @@ function setup() {
     add(mug); room.add(coffee); add(handle, false);
   }
   // freestanding arched brass cheval floor mirror angled toward Reverie and the room, with real-time planar reflection
-  floorMirror = makeFloorMirror({ brassMat, woodMat: wood, x: -1.05, z: -.42, ry: .80 });
+  // (around: the rug's warm bounce on Reverie's belly, which the mirror's picture has no screen bounce light for: light.js)
+  floorMirror = makeFloorMirror({ brassMat, woodMat: wood, x: -1.05, z: -.42, ry: .80, around: on => light?.mirrorBounce(on) });
   room.add(floorMirror.group);
   // a round pouf on the right in front of the desk, soft woven linen like Reverie (it sat hidden behind the mirror)
   const pouf = new THREE.Mesh(new THREE.SphereGeometry(.26, 32, 18), felt('#b4bfa8', [8, 8]));
