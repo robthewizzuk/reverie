@@ -17,7 +17,7 @@ import { makePet } from './pet.js';
 import { makeFloaties } from './floaties.js';
 import { breakApart, makeShows } from './fun.js';
 import { makeMotion, flexFor } from './motion.js';
-import { DESK, SHELF, SILL, LEDGE, FIXTURES, onBoard, SPOTS, SPOT_NAMES, spotOf, roomColours, roomItems, tidyRoomColours, keepRoomColours, keepItem, forgetItem, forgetAll, freePlace, findItem, roomLine, inRoom, MAX_ITEMS } from './room.js';
+import { DESK, SHELF, POUF, SILL, LEDGE, FIXTURES, onBoard, SPOTS, SPOT_NAMES, spotOf, roomColours, roomItems, tidyRoomColours, keepRoomColours, keepItem, forgetItem, forgetAll, freePlace, findItem, roomLine, inRoom, MAX_ITEMS } from './room.js';
 import { plasterMaps, weaveMaps, brushedBrassMaps, ceramicBump } from './photoreal-mats.js';
 import { makeFloorMirror } from './floor-mirror.js';
 
@@ -216,9 +216,9 @@ function setup() {
   // freestanding arched brass cheval floor mirror angled toward Reverie and the room, with real-time planar reflection
   floorMirror = makeFloorMirror({ brassMat, woodMat: wood, x: -1.05, z: -.42, ry: .80 });
   room.add(floorMirror.group);
-  // a round pouf in the back left corner, soft woven linen like Reverie
+  // a round pouf on the right in front of the desk, soft woven linen like Reverie (it sat hidden behind the mirror)
   const pouf = new THREE.Mesh(new THREE.SphereGeometry(.26, 32, 18), felt('#b4bfa8', [8, 8]));
-  pouf.scale.set(1, .62, 1); pouf.position.set(-1.48, .16, -.82); add(pouf);
+  pouf.scale.set(1, .62, 1); pouf.position.set(POUF.x, .16, POUF.z); add(pouf);
   // a plant on the right, in a tall matte ceramic pot
   const potShape = [[0, 0], [.13, 0], [.16, .04], [.17, .38], [.165, .4], [0, .4]].map(([x, y]) => new THREE.Vector2(x, y));
   const potMat = Object.assign(pbr('#efeae3', { rough: .72, clear: .18 }), { bumpMap: cb, bumpScale: .003 });

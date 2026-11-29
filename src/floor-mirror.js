@@ -1,7 +1,12 @@
-// Freestanding arched brass cheval floor mirror with real-time planar reflection.
-// On WebGPU, upgrades the glass to Three.js TSL reflector() (true live planar reflection of Reverie and the room).
-// On WebGL, upgrades to Three.js Reflector (planar mirror) with v.reflect() SSR as immediate fallback.
+// Freestanding arched brass cheval floor mirror.
+// Where the engine ray traces reflections (WebGPU on the best computers: v.reflect(), hd3d-gpu-trace.js), the glass is a
+// polished mirror in the traced reflections: drawn in the same pass as the room, from the same frame's Reverie, with
+// no second drawing of the scene, and its motion read by SGSR 2 the way the rest of the picture's is (Rob, 2026-11-29).
+// Elsewhere (phones, WebGL, lower tiers, or a chip that lost its tracing) it falls back to a planar mirror: Three.js
+// TSL reflector() on WebGPU, Reflector on WebGL, the scene drawn again from the mirrored camera every frame.
 import gs from '../engine/src/gamescroll.js';
+import { phoneClass, computer } from '../engine/src/kit/speed.js';
+import { traceMay } from '../engine/src/kit/trace-guard.js';
 
 function archShape(THREE, w, h) {
   const sh = new THREE.Shape(), hw = w / 2, hh = h / 2, r = hw;
@@ -25,10 +30,11 @@ export function makeFloorMirror({ brassMat, woodMat, x = -1.05, z = -.42, ry = .
   group.rotation.y = ry;
 
   const standW = .255; // half-width between the two side uprights
-  // Two low oak sled feet resting flush on the floor (y = 0 .. 0.024)
+  // Two low oak sled feet on the floor (y = 0 .. 0.038). One sinks into the rug's edge: at the rug's own height
+  // (0.024) their tops lay in the rug's top and flickered against it, so they stand clear above it.
   for (const side of [-1, 1]) {
-    const foot = new THREE.Mesh(rbox(.038, .024, .32, .008), woodMat);
-    foot.position.set(side * standW, .012, 0);
+    const foot = new THREE.Mesh(rbox(.038, .038, .32, .01), woodMat);
+    foot.position.set(side * standW, .019, 0);
     foot.castShadow = true; foot.receiveShadow = true;
     group.add(foot);
 
@@ -64,7 +70,10 @@ export function makeFloorMirror({ brassMat, woodMat, x = -1.05, z = -.42, ry = .
   group.add(pivot);
 
   const glassGeo = new THREE.ShapeGeometry(archShape(THREE, .42, .80), 28);
-  const fallbackMat = pbr('#eef2f6', { metal: .99, rough: .01, clear: .25 });
+  // (a silvered back: all metal and polished past the tracer's mirror line, HD ROUGH_SHARP; a clear coat over it laid the sky's
+  // reflection over the traced one as a grey veil)
+  const SILVER = ['#e6eaee', { metal: 1, rough: .02 }];
+  const fallbackMat = pbr(...SILVER);
   const glass = new THREE.Mesh(glassGeo, fallbackMat);
   glass.name = 'floor-mirror-glass';
   glass.position.z = .017;
@@ -87,13 +96,37 @@ export function makeFloorMirror({ brassMat, woodMat, x = -1.05, z = -.42, ry = .
 
   pivot.add(back, frame, glass);
 
-  let state = 'init'; // 'init' | 'loading' | 'done'
+  // Which way the glass reflects, decided once frames are drawing: 'traced' while the engine ray traces it; 'planar'
+  // (for good) where it doesn't. HD.info.refl says what the last frame did; tracesHere() is the engine's own test for
+  // whether it will (hd3d.js traceWanted, less the steering list), so a phone goes planar at once, not after a wait.
+  let state = 'init', HD = null, frames = 0;   // 'init' | 'loading' | 'wait' | 'traced' | 'planar'
+  const WAIT = 600, LOST = 90;   // (frames: for the tracing part to load and build its copy; traced frames missed before giving up)
+  const tracesHere = () => HD.traced !== false && traceMay(HD.traced === true) && (HD.traced === true || phoneClass() === 'top' && (computer() || HD.tracePhones));
   function upgrade(v) {
-    if (state !== 'init' || !v?.drew) return;
+    if (!v?.drew || state === 'loading' || state === 'planar') return;
+    if (!HD) {
+      // a fresh silvered glass, made after the room's own reflections (v.room() in light.js) were handed to every
+      // material in the room: with those, the glass counted as having surroundings of its own, and the traced
+      // reflection came out as a pale grey veil of the baked room over a see-through Reverie
+      glass.material = pbr(...SILVER);
+      state = 'loading';
+      import('../engine/src/kit/hd3d.js').then(m => { HD = m.HD; state = 'wait'; }, () => { state = 'planar'; });
+      return;
+    }
+    const traced = HD.info.refl === 'traced';
+    if (state === 'wait') {
+      if (traced) { state = 'traced'; frames = 0; }
+      // (no tracing here, or no reflections at all on this tier: HD.info.refl '')
+      else if (HD.info.backend !== 'webgpu' || !tracesHere() || !HD.info.refl || ++frames > WAIT) planar(v);
+    } else if (state === 'traced') {
+      frames = traced ? 0 : frames + 1;
+      if (frames > LOST) planar(v);   // (the tier dropped below high, or the chip lost its tracing: a mirror still)
+    }
+  }
+  function planar(v) {
     state = 'loading';
-    import('../engine/src/kit/hd3d.js').then(async ({ HD }) => {
+    (async () => {
       const backend = HD?.info?.backend;
-      if (!backend) { state = 'init'; return; }
       if (backend === 'webgpu') {
         try {
           const [{ MeshBasicNodeMaterial }, { reflector, vec3 }] = await Promise.all([
@@ -113,8 +146,8 @@ export function makeFloorMirror({ brassMat, woodMat, x = -1.05, z = -.42, ry = .
           const _view = new THREE.Vector3(), _look = new THREE.Vector3(), _targ = new THREE.Vector3();
           const _rotM = new THREE.Matrix4(), _invP = new THREE.Matrix4();
           const _plane = new THREE.Plane(), _C = new THREE.Vector4(), _Q = new THREE.Vector4();
-          const MIRROR_RES = mobile ? 640 : 1024;
-          let inMirror = false, frameIdx = 0;
+          const MIRROR_RES = mobile ? 512 : 1024;
+          let inMirror = false;
 
           base.updateBefore = function (frame) {
             const { scene, camera, renderer, material } = frame;
@@ -128,9 +161,7 @@ export function makeFloorMirror({ brassMat, woodMat, x = -1.05, z = -.42, ry = .
             this.textureNode.value = rt.texture;
             if (this.depth) this.textureNode.getDepthNode().value = rt.depthTexture;
 
-            // Full 60 fps on desktop; 30 fps throttle on mobile to keep thermals/queue smooth
-            if (mobile && this.hasOutput && !this.forceUpdate && (++frameIdx & 1)) return;
-
+            // (every frame, phones too: drawn every other frame, the reflection trailed Reverie's movement)
             inMirror = true;
             const { target } = this;
             target.updateWorldMatrix(true, false);
@@ -224,7 +255,7 @@ export function makeFloorMirror({ brassMat, woodMat, x = -1.05, z = -.42, ry = .
           glass.userData.gsReflect = false;
           glass.userData.noTrace = true;
           glass.material = mat;
-          state = 'done';
+          state = 'planar';
           return;
         } catch { /* fall through to v.reflect */ }
       } else if (backend === 'webgl') {
@@ -240,13 +271,13 @@ export function makeFloorMirror({ brassMat, woodMat, x = -1.05, z = -.42, ry = .
           rMesh.userData.noTrace = true;
           pivot.remove(glass);
           pivot.add(rMesh);
-          state = 'done';
+          state = 'planar';
           return;
         } catch { /* fall through */ }
       }
       v?.reflect?.(glass);
-      state = 'done';
-    }).catch(() => { state = 'done'; });
+      state = 'planar';
+    })().catch(() => { state = 'planar'; });
   }
 
   return { group, glass, upgrade };

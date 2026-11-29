@@ -4,6 +4,16 @@
 // that keeps the shade readable, neutral colour with only a touch of warmth, and no light beams or heavy film look.
 import gs from '../engine/src/gamescroll.js';
 import { backZ, WINDOW } from './shell.js';
+import { classify } from '../engine/src/kit/speed.js';
+import { gpuName } from '../engine/src/kit/gpu.js';
+
+/** A laptop or desktop whose graphics chip can ray trace the room's reflections at 60 (not a phone or tablet, not software). */
+export function tracingComputer() {
+  if (typeof navigator === 'undefined') return false;
+  const ua = navigator.userAgent || '', tablet = /Macintosh/.test(ua) && navigator.maxTouchPoints > 1;   // (an iPad says Macintosh)
+  if (/Android|iPhone|iPad|iPod|Mobile/i.test(ua) || tablet) return false;
+  return classify(gpuName(), '', navigator.hardwareConcurrency || 8, navigator.deviceMemory || 8, false, true) === 'top';
+}
 
 // towards the sun: from the window on the left and a little in front, high enough that its patch lands round Reverie
 export const SUN_DIR = [-.8, .62, .3];
@@ -23,11 +33,13 @@ const CORE_LAMP = '#ff7020';     // the light its core casts, as made (moved wit
 export function lightRoom(v, creature, roomBox) {
   const { sun } = gs.hd;
 
-  // Let the engine enable WebGPU ray tracing automatically on capable desktop GPUs without forcing it on phones
-  // (forcing HD.tracePhones pushes mobile GPUs over budget and causes adaptive quality to drop 3D resolution).
+  // Ray traced reflections (the floor mirror, floor-mirror.js) on a computer with a real graphics card or Apple silicon,
+  // never on phones (forcing HD.tracePhones pushes mobile GPUs over budget and causes adaptive quality to drop 3D
+  // resolution). The engine's own rule (HD.traced null) traces only in its Mac and Windows app, so in a browser it
+  // never did: a computer is asked for here outright. Phones and built-in Intel/AMD chips keep the planar mirror.
   import('../engine/src/kit/hd3d.js').then(({ HD }) => {
     try {
-      HD.traced = null;
+      HD.traced = tracingComputer() ? true : null;
       HD.tracePhones = false;
       HD.regen = true;
     } catch { /* fallback to defaults */ }

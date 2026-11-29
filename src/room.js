@@ -13,6 +13,8 @@ export const PARTS = Object.keys(DEFAULT_ROOM);
 // The things fixed to the back wall, which curves round behind them (the room is a round capsule, shell.js): each a
 // board that follows the curve, from x0 to x1 at height y (its top), d deep. The desk floats on the wall like the shelf
 // (no legs: the floor curves up into the wall where they would stand).
+/** The pouf's place on the floor: on the right, in front of the desk and clear of the rug, the plant and things put under the desk. */
+export const POUF = { x: 1.15, z: -.7, r: .26 };
 export const DESK = { x0: .54, x1: 1.64, y: .70, d: .48 };
 export const SHELF = { x0: -1.30, x1: -.58, y: .94, d: .22 };
 export const SILL = { x0: -.38, x1: .38, y: .88, d: .16 };
@@ -37,7 +39,7 @@ export const SPOTS = {
   'on the windowsill': { at: onBoard(SILL, 0), board: SILL, spread: [.2, 0], small: true, about: 'on the windowsill' },
   'on the workbench': { at: onBoard(DESK, 1.36), board: DESK, spread: [-.22, 0], small: true, about: 'on the desk' },
   'on the shelf': { at: onBoard(SHELF, -.94), board: SHELF, spread: [.18, 0], small: true, about: 'on the shelf' },
-  'back left corner': { at: [-1.55, 0, -.55], spread: [.3, .35], about: 'in the back left corner, by the pouf' },
+  'back left corner': { at: [-1.55, 0, -.55], spread: [.3, .35], about: 'in the back left corner, by the mirror' },
   'by the plant': { at: [1.75, 0, .05], spread: [0, .4], about: 'on the right, by the plant' },
   'under the workbench': { at: [1.0, 0, -1.08], spread: [.35, 0], about: 'under the desk' },
   'by the left wall': { at: [-1.6, 0, .35], spread: [0, .4], about: 'against the left wall, under the big window' },
@@ -109,6 +111,9 @@ export const FIXTURES = [
   { name: 'aquarium', x: .84,  y: DESK.y, z: -1.12, r: .24 },
   { name: 'radio',    x: 1.20, y: DESK.y, z: -1.16, r: .16 },
   { name: 'lamp',     x: 1.50, y: DESK.y, z: -1.25, r: .14 },
+  // (on the floor: things set down beside them go round them)
+  { name: 'pouf',     x: POUF.x, y: 0, z: POUF.z, r: POUF.r },
+  { name: 'mirror',   x: -1.05, y: 0, z: -.42, r: .3 },
 ];
 
 /**

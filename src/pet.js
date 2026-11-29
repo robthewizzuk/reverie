@@ -10,6 +10,7 @@
 import gs from '../engine/src/gamescroll.js';
 import { colourOf } from './looks.js';
 import { inside, SHELL } from './shell.js';
+import { POUF } from './room.js';
 import { makeTricks, TRICKS, NEEDS, FEEL as TRICK_FEEL } from './pet-tricks.js';
 
 export { TRICKS };
@@ -24,7 +25,7 @@ const ALWAYS_FLY = new Set(['bee', 'butterfly', 'dragonfly']), CAN_FLY = new Set
 const SAY = { quad: 'squeak', bird: 'chirp', insect: 'buzz', monster: 'growl' };
 // where it may go: the floor of the room, and what is in the way there (x, z, radius)
 const BOUNDS = { x0: -1.75, x1: 1.9, z0: -1.35, z1: 1.2 };
-const STILL = [{ x: -1.15, z: -.85, r: .3 }, { x: 1.85, z: -.6, r: .2 }];   // (the pouf and the plant)
+const STILL = [{ x: POUF.x, z: POUF.z, r: .3 }, { x: 1.85, z: -.6, r: .2 }, { x: -1.05, z: -.42, r: .3 }];   // (the pouf, the plant and the mirror)
 const clamp = (x, a, b) => Math.max(a, Math.min(b, x));
 const wrap = a => Math.atan2(Math.sin(a), Math.cos(a));
 
