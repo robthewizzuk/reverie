@@ -2,7 +2,9 @@
 // listen on its own), and the creature's words as a caption. Wakes the creature with the first tap, which also
 // lets the page make sound.
 import gs, { loadParts } from '../engine/src/gamescroll.js';
-import { speed, fpsFor, tick as tickHz, screenHz } from '../engine/src/kit/speed.js';
+import { speed, fpsFor, tick as tickHz, screenHz, classify, phoneClass } from '../engine/src/kit/speed.js';
+import { gpuName } from '../engine/src/kit/gpu.js';
+import { CANVAS_PX, threeDPixels, makePacer, softness, speedLine } from './quality.js';
 import { audio } from '../engine/src/sfx.js';
 import { makeWorld } from './world.js';
 import { makeLook } from './look.js';
@@ -52,7 +54,7 @@ import { makeMorning, isMorning } from './morning.js';
 
 const $ = s => document.querySelector(s);
 const stage = $('#stage'), canvas = $('#view'), ctx = canvas.getContext('2d');
-const input = $('#say'), form = $('#bar'), mic = $('#mic'), caption = $('#caption'), status = $('#status'), wake = $('#wake'), timing = $('#timing');
+const input = $('#say'), form = $('#bar'), mic = $('#mic'), caption = $('#caption'), status = $('#status'), wake = $('#wake'), timing = $('#timing'), perf = $('#perf');
 const gamebar = $('#gamebar'), gameText = $('#gamebar span'), gameButtons = $('#gamebar div');
 const draw = $('#draw'), book = $('#book'), look = $('#look'), recentre = $('#recentre'), helperList = $('#helpers');
 const debug = new URLSearchParams(location.search).has('debug');
@@ -80,26 +82,54 @@ const FUN_OF = { make: 'make', build: 'make', change: 'change', toss: 'toss', pl
 // game in the app: 60 frames a second on a phone or a laptop's browser (not every refresh of a 120 Hz screen, which is
 // twice the work and heat for a creature that breathes and waves), its own quality budget kept to that rate, and the
 // tier and picture size it settles on remembered for next time, so it starts there instead of stuttering down again.
-const REVERIE = { id: 'reverie-hd', era: 'nextgen', title: 'Reverie', fps: 30 };
+// (a new id when what the steps mean for Reverie changes: where it settled while locked at 30 says nothing about 60)
+const REVERIE = { id: 'reverie-60', era: 'nextgen', title: 'Reverie' };
 speed.game = REVERIE;
 speed.playing = () => !document.hidden;
+// A computer in a browser is sorted by its own graphics chip. The engine sorts whatever isn't its desktop app as a
+// phone, and a phone whose chip says "Apple" is a mid-range iPhone: a MacBook started on the medium tier (no ambient
+// occlusion, shadows at half size, the 3D at a third of the window's pixels and upscaled), and a laptop with graphics
+// built into its processor started on high at every pixel of its window.
+const TOUCH = typeof matchMedia === 'function' && matchMedia('(pointer: coarse)').matches;
+if (!TOUCH && !speed.desktop && !speed.klass) speed.klass = classify(gpuName(), '', navigator.hardwareConcurrency || 8, navigator.deviceMemory || 8, false, true);
+// 60 frames a second while the engine holds it at the full picture, else a steady 30 for a day; 30 while it rests
+// (quality.js). `fps` on REVERIE is the engine's "this game's own rate": set each frame from here.
+const RATE_KEY = 'reverie.rate.v1';
+const pacer = makePacer({ load: () => JSON.parse(localStorage.getItem(RATE_KEY) || 'null'), save: o => localStorage.setItem(RATE_KEY, JSON.stringify(o)) });
+// resting: not woken yet, or dozing with nobody about (body.js makes it drowsy after a minute and a half alone, and
+// any word, tap or key wakes it): its breathing is drawn 30 times a second, which halves the chip's work and the heat
+// of a phone left open on a desk
+const resting = () => !awake || (!!world?.creature.drowsy && !brain?.speaking && !brain?.busy && !world.game
+  && performance.now() - (speed.inputAt || 0) > 10000 && !(radio?.playing || jam?.playing || music?.spotify?.playing));
 
 // The canvas's pixels: the screen's own up to 3.6 million pixels (crisp native Retina / mobile DPR without
 // paying for 8+ million pixels on a 4K window).
-const MOST_PX = 3.6e6;
+const MOST_PX = CANVAS_PX;
 
-// Draw 3D at the canvas's own native pixel budget on computers, tablets, and phones alike (avoiding half-res
-// upscaling artefacts on Reverie's moving silhouette and held props). If a device can't keep up, the engine's
-// adaptive scaler still steps down automatically.
+// The 3D's own pixels on the high tier: a computer's at the canvas's own size, a phone's or tablet's at 2 million
+// (quality.js says why), with SGSR 2 as the edge smoothing and making the rest. Picture-led sizing stays off. If a
+// device can't keep up, the engine's adaptive scaler still steps down automatically.
 // (?direct: a test browser shows the 3D canvas itself as a real one does, instead of copying each frame onto the page's
 // canvas, a read back from the chip that is slow in software and made timings say nothing: tests/startup.mjs)
 const DIRECT = new URLSearchParams(location.search).has('direct');
+let HDK = null;   // (the engine's quality settings, once its 3D part is in)
 const crisp = async () => {
   const { HD } = await import('../engine/src/kit/hd3d.js');
-  HD.leastPx = MOST_PX;
+  HD.leastPx = threeDPixels(TOUCH);
   HD.detailSize = false;
   if (DIRECT) HD.direct = true;
+  HDK = HD;
 };
+// ?debug: what the chip is doing, once a second (frames drawn, the chip's own time a frame, the 3D's size, the tier)
+let perfAt = 0, perfN = 0;
+function perfLine(now) {
+  perfN++;
+  if (now - perfAt < 1000) return;
+  const line = speedLine({ drawn: Math.round(perfN * 1000 / (now - perfAt)), tier: HDK.name, klass: phoneClass(), held: pacer.held, resting: resting(), I: HDK.info });
+  perfAt = now; perfN = 0;
+  window.__speed = line;
+  if (debug) perf.textContent = line;
+}
 
 function fit() {
   const r = stage.getBoundingClientRect();
@@ -150,6 +180,9 @@ function frame(now) {
   // frames on a steady beat at the engine's rate for it (60, or less where it has stepped down): a refresh between two
   // frames draws nothing (on a 90 Hz screen a 60 beat alternates one and two refreshes and still averages 60)
   tickHz(now);
+  const rest = resting();
+  if (HDK && pacer.watch(softness(HDK.res, HDK.out), rest)) console.info('[reverie] 60 frames a second given up for a day: the picture had to shrink to hold it');
+  REVERIE.fps = pacer.fps(rest);
   const step = 1000 / fpsFor(REVERIE), rf = 1000 / screenHz();
   if (now < nextAt - .4 * rf) return;
   nextAt = now - nextAt > step ? now + step : nextAt + step;
@@ -240,7 +273,7 @@ function frame(now) {
     focus?.update(dt);
     clock?.update(dt, { awake, quiet: !!focus?.focusing });
     watch.update(dt);
-    if (!document.hidden) world.draw(ctx);
+    if (!document.hidden) { world.draw(ctx); if (HDK) perfLine(now); }
   } catch (e) {
     if (!e?.kitLoading) { console.error(e); setStatus('error: ' + e.message); }
   }
@@ -435,7 +468,7 @@ async function boot() {
   // (which games they play most, for the diary's habits)
   const play0 = world.play.bind(world);
   world.play = (game, o) => { memory.note('play', { game }); return play0(game, o); };
-  window.__reverie = { world, brain, body, gs, voice, pad, memory, learning, diary, today, mood, show, shaker, music, helpers, google, reminders, timers, recapper, shop, achievements, trophies, garden, aquarium, capsules, storytime, evening, radio, clock, guide, themes, focus, watch, karaoke, jam };
+  window.__reverie = { pace: { get resting() { return resting(); }, get held() { return pacer.held; }, get fps() { return REVERIE.fps; } }, world, brain, body, gs, voice, pad, memory, learning, diary, today, mood, show, shaker, music, helpers, google, reminders, timers, recapper, shop, achievements, trophies, garden, aquarium, capsules, storytime, evening, radio, clock, guide, themes, focus, watch, karaoke, jam };
   achievements.onUnlock(celebrateBadge);
   // its voice (about 48 MB the first time, then from the cache) loaded and its hello written while the light gets
   // ready, so the tap is answered at once: the web version of the engine otherwise loads it with the first line, and

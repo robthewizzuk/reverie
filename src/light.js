@@ -64,7 +64,9 @@ export function lightRoom(v, creature, roomBox) {
 
   // Live ray-traced bounce light (GI) across the room on WebGPU, with baked bounce & room probe as WebGL fallback,
   // plus soft contact shadows under its feet.
-  v.liveBounce = { kind: 'traced', box: roomBox, spacing: .65 };
+  // (fallback: where rays aren't traced (phones, a browser without them) the screen's own bounce light stands in on
+  // high and ultra, as it always did: it is the rug's warm glow on Reverie's belly. Never both at once.)
+  v.liveBounce = { kind: 'traced', box: roomBox, spacing: .65, fallback: 'screen' };
   const bounce = v.bounce(roomBox, { spacing: .8, bounces: 2, size: 8 });
   const reflections = v.room(roomBox, { strength: .88 });
   v.contact({ y: .026, size: 3, darkness: .9, opacity: .42, height: .7 });
