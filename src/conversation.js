@@ -8,7 +8,7 @@
 //       ▲                       ▲                                                                 │
 //       └──────── it finishes ──┴─────── you talk over it (it stops, ducks first, and knows where) ◀┘
 //
-// - Its own voice goes through the browser's echo canceller where it can (echo.js), so it hears you while it talks,
+// - Its own voice goes through the browser's echo canceller where it can (the engine's talkOver: engine/src/kit/own-voice.js), so it hears you while it talks,
 //   on phones too; the words it has just said are still left out of what it hears (brain.yours), in case.
 // - "Yeah", "mm-hm", "oh wow" while it talks are you listening: it nods and carries on. Said just as it asks you
 //   something, they are your answer.
@@ -20,7 +20,7 @@
 // state: 'off' (not listening), 'listening', 'hearing' (you are talking), 'thinking', 'speaking'. The mic button shows it.
 import { sameWords } from './listen.js';
 import { isBargeIn, isPureHush, settleDelay, isBackchannel } from './turn-taking.js';
-import { echo, cancelOwnVoice } from './echo.js';
+import { echo, talkOver } from '../engine/src/kit/own-voice.js';
 import gs from '../engine/src/gamescroll.js';
 
 const IDLE_TEXT = 'Say something, or type…', ON_TEXT = 'Listening… or type', OFF_TEXT = 'Type to Reverie…';
@@ -82,7 +82,7 @@ export function makeConversation({ voice, brain, world, ui, parts = () => ({}), 
       brain.interrupt(`they went on: "${heard}"`, { rest: true });
     }
     // "mm-hm", "yeah", "oh wow": they are listening; it nods and carries on
-    else if (brain.speaking && mine && isBackchannel(heard)) {
+    else if (brain.speaking && h && (mine || !h.words.length) && isBackchannel(heard)) {   // ("mm-hm" has no words it counts)
       if (nodT <= 0) { nodT = NOD_GAP; world.creature.gesture?.('nod'); }
       duck(false);
     }
@@ -114,7 +114,7 @@ export function makeConversation({ voice, brain, world, ui, parts = () => ({}), 
     if (text) {
       const f = brain.yours(text);
       const all = f.words.length > 0 && f.yours.length === f.words.length;
-      if (brain.speaking && f.yours.length && isBackchannel(text)) { held = { text, at: next.at ?? performance.now() }; text = null; }
+      if (brain.speaking && (f.yours.length || !f.words.length) && isBackchannel(text)) { held = { text, at: next.at ?? performance.now() }; text = null; }
       const ok = text && (brain.speaking ? isBargeIn(text, f)
         : brain.busy ? isBargeIn(text, f) || all
         : !f.words.length || f.yours.length / f.words.length > .3);
@@ -138,7 +138,7 @@ export function makeConversation({ voice, brain, world, ui, parts = () => ({}), 
     const { memory, keeper } = parts();
     const hot = [memory?.name, keeper?.pet?.name, ...(world?.room || []).map(i => i.short || i.words)].filter(Boolean);
     if (hot.length) voice.setHotwords?.(hot);
-    cancelOwnVoice().then(on => { voice.cancelsVoice = on; voice.note?.(`own voice ${on ? 'through the echo canceller' : `not echo cancelled (${echo.why})`}`); });
+    talkOver().then(on => { voice.cancelsVoice = on; voice.note?.(`own voice ${on ? 'through the echo canceller' : `not echo cancelled (${echo.why})`}`); });
     const ok = await voice.start();
     mic.classList.toggle('on', !!ok);
     if (ok) input.placeholder = ON_TEXT;
