@@ -34,7 +34,7 @@ async function ask(text, until, timeout = 60000) {
 
 await page.goto(url);
 await wakeUp();
-await ask('find me wireless headphones under £100', () => document.querySelectorAll('#shop .card').length === 3 && !window.__reverie.brain.busy);
+await ask('find me wireless headphones under £100', () => document.querySelectorAll('#shop .card[data-n]').length === 3 && !window.__reverie.brain.busy);
 await page.waitForFunction(() => window.__reverie.brain.history.some(m => typeof m.content === 'string' && /\[shop\] Your shopping helper is back/.test(m.content)), null, { timeout: 30000 }).catch(() => fail('the [shop] news never reached Reverie'));
 await page.waitForFunction(() => !window.__reverie.brain.busy, null, { timeout: 30000 });
 await page.waitForTimeout(1500);
@@ -42,7 +42,9 @@ let h = await history();
 if (!h.some(x => /tool:shop\{"action":"find","query":"wireless headphones","budget":100\}/.test(x))) fail('no shop find call with the budget');
 const news = h.find(x => /^\[shop\]|\n\[shop\]/.test(x) || /\[shop\] Your shopping helper is back/.test(x)) || '';
 if (!/1\. wireless headphones \(black\): £44\.99 \(was £59\.99\) at Shop One/.test(news) || !/Cheapest: number 1\. Helper's pick: number 2\./.test(news)) fail('the news does not list the offers: ' + news.slice(0, 300));
-const tags = await page.$$eval('#shop .card', cs => cs.map(c => c.querySelector('.tag')?.textContent || ''));
+if (!(await page.$eval('#shop .card.leads', c => /Worth a look/.test(c.textContent) && /about £89/.test(c.textContent) && !c.querySelector('a')).catch(() => false))) fail('the "worth a look" card is missing, or has a link');
+if (!(await page.$eval('#shop .card[data-n="3"] .meta', m => /check on the page/.test(m.textContent)).catch(() => false))) fail('an unchecked price is not marked');
+const tags = await page.$$eval('#shop .card[data-n]', cs => cs.map(c => c.querySelector('.tag')?.textContent || ''));
 if (tags[0] !== 'Cheapest' || tags[1] !== "Reverie's pick") fail('tags: ' + tags);
 const held = await page.evaluate(() => window.__reverie.world.held?.short || '');
 console.log('holding:', held || '(nothing)');
@@ -67,7 +69,7 @@ if (!(await page.$eval('#shop .confirm', e => e.hidden))) fail('the confirm stri
 
 // it's kept: after a reload, "show my shopping" brings the same cards back
 await page.reload(); await wakeUp();
-await ask('show my shopping', () => document.querySelectorAll('#shop .card').length === 3 && !window.__reverie.brain.busy);
+await ask('show my shopping', () => document.querySelectorAll('#shop .card[data-n]').length === 3 && !window.__reverie.brain.busy);
 if (errors.length) fail('page errors: ' + errors.join(' / '));
 await browser.close();
 console.log(process.exitCode ? 'shop test failed' : 'shop test passed');
