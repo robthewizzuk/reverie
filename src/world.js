@@ -21,6 +21,11 @@ import { DESK, SHELF, SILL, LEDGE, FIXTURES, onBoard, SPOTS, SPOT_NAMES, spotOf,
 import { plasterMaps, weaveMaps, brushedBrassMaps, ceramicBump } from './photoreal-mats.js';
 import { makeFloorMirror } from './floor-mirror.js';
 
+// a story's stage on the rug: [x, z, far]. The near spots are for characters, the far ones (at the sides) for scenery
+const STAGE = [[-.4, .4], [.4, .4], [-.62, .15], [.62, .15], [-.72, -.28, true], [.72, -.28, true], [-.42, -.48, true], [.42, -.48, true]];
+// where the camera sits while a story is on: further back and a little higher, so the whole stage is in the picture on a phone
+const STORY_SEAT = { pos: [0, 1.02, 2.6], look: [0, .36, 0] };
+const RUG_TOP = .04;
 const HOLD_SIZE = .4;            // metres: the longest side of a prop in its hands
 const SIZE_WORDS = [[/\b(giant|huge|enormous)\b/, 1.8], [/\b(bigger|big|large)\b/, 1.4], [/\b(smaller|small|little)\b/, .7], [/\b(tiny|teeny)\b/, .5]];
 const article = w => w.replace(/^(a|an|the|some)\s+/i, '');
@@ -324,8 +329,11 @@ export function makeWorld() {
       if (Math.abs(p.x) < .55 && p.z > .2 && p.z < 1.05) { poof(e.pivot, '#ffffff'); remove(e); e.gone = true; }
     }
     loose = loose.filter(e => !e.gone);
+    for (const e of cast) if (inTheWay(e)) { vanish(e); e.gone = true; }
+    cast = cast.filter(e => !e.gone);
     if (held) release(held, 'aside');
   }
+  const inTheWay = e => { const [x, z] = STAGE[e.slot]; return Math.abs(x) < .55 && z > .2 && z < 1.05; };
 
   // a prop sits in a pivot whose middle is the prop's middle, so it can be held, spun and given a box body
   function pivotFor(thing, size) {
@@ -389,6 +397,7 @@ export function makeWorld() {
     const density = densityOf(thing);
     let k = o.sizeK ?? 1;
     for (const [re, f] of SIZE_WORDS) if (re.test(words.toLowerCase())) { k = f; break; }
+    k = Math.max(k, o.minK ?? 0);
     if (held) release(held, false);
     // what it really is, in words: Claude can't see it, so it hears the recipe the generator used
     let read = null; try { read = gs.models.generate.understood(words); } catch { /* still loading: none */ }
@@ -396,6 +405,42 @@ export function makeWorld() {
     const entry = { words, seed: s, sizeK: k, density, short: d.short, desc: d.text, pivot: pivotFor(thing, HOLD_SIZE * k), body: null };
     hold(entry); motion.appear(entry); poof(entry.pivot); gs.sound.sounds.pop();
     return o.said ?? `Made ${d.text}`;
+  }
+
+  // ---- a story's stage (storytime.js): what it makes for a story is shown in its hands, then hops down to a spot of
+  // its own on the rug round it, where it stands (no physics, not kept) until the story ends and it all goes in a puff
+  let cast = [], tapped = '';
+  const STAGE_TIME = .9, SCENERY_TIME = .45;   // seconds in its hands before it hops down (big scenery soon: it hides its face)
+  async function castProp(words, o = {}) {
+    const name = String(o.name || words || '').trim().slice(0, 40), key = name.toLowerCase();
+    // (a character no smaller than a hand's width, even "tiny": it has to be seen on the rug from the camera)
+    const r = await makeProp(words, o.big ? { sizeK: 1.45, minK: 1.3 } : { minK: 1 });
+    const e = held;
+    if (!e || !/^Made/.test(r)) return { text: r, error: true };
+    held = null; creature.holding = false;
+    // the same name again is a new look for that one: the old one goes
+    const same = cast.find(c => c.name.toLowerCase() === key);
+    if (same) { vanish(same, '#ffffff'); cast = cast.filter(c => c !== same); }
+    const free = STAGE.map((_, i) => i).filter(i => !cast.some(c => c.slot === i));
+    // (big scenery goes to the far spots at the sides, so it never stands in front of it; characters nearest first)
+    const order = o.big ? [...free.filter(i => STAGE[i][2]), ...free.filter(i => !STAGE[i][2])] : [...free.filter(i => !STAGE[i][2]), ...free.filter(i => STAGE[i][2])];
+    let slot = same && free.includes(same.slot) ? same.slot : order[0];
+    if (slot == null) { const old = cast.shift(); vanish(old); slot = old.slot; }
+    Object.assign(e, { name, slot, big: !!o.big, hopIn: o.big ? SCENERY_TIME : STAGE_TIME });
+    cast.push(e);
+    if (!seat) seat = STORY_SEAT;
+    return { text: r, name, slot };
+  }
+  function standOnStage(e) {
+    toWorld(e.pivot); poof(e.pivot, '#fff1c9');
+    const [x, z] = STAGE[e.slot], s = e.pivot.userData.size;
+    e.pivot.position.set(x, s.y / 2 + RUG_TOP, z); e.pivot.rotation.set(0, -x * .7, 0);
+    motion.appear(e); poof(e.pivot, '#fff1c9'); gs.sound.sounds.pop();
+    motion.life(e, { still: true });
+  }
+  function castFind(name) {
+    const k = String(name || '').trim().toLowerCase(); if (!k) return null;
+    return cast.find(c => c.name.toLowerCase() === k) || cast.find(c => c.name.toLowerCase().includes(k) || k.includes(c.name.toLowerCase())) || null;
   }
 
   // ---- the room: things carried to a spot and kept there
@@ -624,6 +669,7 @@ export function makeWorld() {
       const st = creature.state; embers.at(emberAt); embers.rate = st.thinking ? 14 : st.listening ? 6 : st.speaking ? 4 : 2; embers.on = true;
       // props springing (popping in, landing, wobbling, vanishing) and their own small movements; a thing it brushes past rocks
       every.length = 0; if (held) every.push(held); for (const e of loose) every.push(e);
+      for (const e of cast) { every.push(e); if (e.hopIn > 0 && (e.hopIn -= dt) <= 0) standOnStage(e); }
       const cr = creature.root.position;
       for (const e of placed) {
         every.push(e);
@@ -652,6 +698,8 @@ export function makeWorld() {
       if (game?.tap(ray)) return 'game';
       if (held && ray.intersectObject(held.pivot, true).length) return 'prop';
       if (keeper?.tap(ray)) return 'pet';
+      const actor = cast.find(e => !e.hopIn && !motion.going(e) && ray.intersectObject(e.pivot, true).length);
+      if (actor) { motion.wobble(actor); gs.sound.sounds.boing?.(); tapped = actor.name; return 'cast'; }
       // a thing in the room rocks when tapped (and a box, a chest or a laptop opens or shuts)
       const hit = placed.find(e => !motion.going(e) && ray.intersectObject(e.pivot, true).length);
       if (hit) {
@@ -716,6 +764,23 @@ export function makeWorld() {
 
     // ---- Claude's hands
     make: words => makeProp(words),
+    /** A story's stage (storytime.js). */
+    stage: {
+      /** Makes a thing from words, shows it in its hands, then stands it on the rug round it. Resolves { text, name, slot } or { text, error }. */
+      add: (words, o) => castProp(words, o),
+      /** The one on the stage with this name (or near enough), or null. */
+      find: castFind,
+      /** That one hops, as it speaks; false if it is not on the stage. */
+      hop(name) { const e = castFind(name); if (!e) return false; if (!e.hopIn) { motion.lift(e); motion.wobble(e, motion.FEEL.poke * .6); } return true; },
+      /** Takes one away in a puff. */
+      remove(name) { const e = castFind(name); if (!e) return false; vanish(e); cast = cast.filter(c => c !== e); return true; },
+      /** Everything on the stage goes, one after another in puffs. Returns how many went. */
+      clear() { const n = cast.length; cast.forEach((e, i) => vanish(e, '#fff1c9', Math.min(i, 10) * .12)); cast = []; if (seat === STORY_SEAT) seat = null; return n; },
+      /** Who is on it: [{ name, words, big }]. */
+      get all() { return cast.map(e => ({ name: e.name, words: e.words, big: e.big })); },
+      /** The name of the one tapped last (world.tap returned 'cast'). */
+      get tapped() { return tapped; },
+    },
     async change(words) {
       if (!held) return 'Nothing is being held, so nothing changed. Make something first.';
       const ch = String(words || '').trim().replace(/^make it\s+/i, '').slice(0, 60);
@@ -734,10 +799,10 @@ export function makeWorld() {
       release(held, true); return `Threw ${w} onto the floor.`;
     },
     async clear(o = {}) {
-      const n = loose.length + (held ? 1 : 0) + (dice?.clear() || 0), m = o.room ? placed.length : 0;
-      [...(held ? [held] : []), ...loose, ...(o.room ? placed : [])].forEach((e, i) => vanish(e, '#ffffff', Math.min(i, 12) * .06));
+      const n = loose.length + (held ? 1 : 0) + cast.length + (dice?.clear() || 0), m = o.room ? placed.length : 0;
+      [...(held ? [held] : []), ...loose, ...cast, ...(o.room ? placed : [])].forEach((e, i) => vanish(e, '#ffffff', Math.min(i, 12) * .06));
       const bits = rubble?.count || 0; rubble?.clear();
-      loose = []; held = null; creature.holding = false;
+      loose = []; cast = []; held = null; creature.holding = false; if (seat === STORY_SEAT) seat = null;
       if (!n && bits && !o.room) { gs.sound.sounds.pop(); return 'Swept up the broken bits.'; }
       if (o.room) { placed = []; forgetAll(); }
       const kept = placed.length ? ` The ${placed.length} thing${placed.length > 1 ? 's' : ''} kept in the room stayed.` : '';
