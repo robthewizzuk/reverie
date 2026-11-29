@@ -34,6 +34,8 @@ const article = w => w.replace(/^(a|an|the|some)\s+/i, '');
 const clamp = (x, a, b) => Math.max(a, Math.min(b, x));
 
 let v, light, creature, outfits, fx, world, room, embers, motes, body, daylight, sleepy, floaties, party, floorMirror;
+// (whether the engine ray traces reflections here: hd3d.js traceWanted, handed in by main.js so this file doesn't load the 3D part)
+let traceWanted = () => false;
 // the room's recolourable parts: the meshes made of each, and the recipe they are made from
 const ROOM_LOOK = { walls: null, floor: ['wood', [8, 8]], rug: null, wood: ['wood', [1, 1]] };
 const roomParts = { walls: [], floor: [], rug: [], wood: [] }, relight = [];
@@ -237,7 +239,10 @@ function setup() {
   // the light: the sun through the window, the bench lamp, its core, ray-traced bounce light and reflections
   // (made once the creature is in the room, so the reflections reach its eyes, glass dome and mirror)
   light = lightRoom(v, creature, { min: [SHELL.cx - SHELL.a, 0, SHELL.cz - SHELL.b], max: [SHELL.cx + SHELL.a, SHELL.top, SHELL.cz + SHELL.b] });
-  v.reflect?.(floorMirror.glass);
+  // (marked for reflections only where they are ray traced: elsewhere the glass is a planar mirror, and marking it ran the
+  // screen's reflections for the first few seconds until the mirror took over; when they then left, every shader in the
+  // room was built again and the room vanished and came back piece by piece, a few seconds after "Tap to say hi")
+  if (traceWanted()) v.reflect?.(floorMirror.glass);
   relight.push(light.bounce, light.room);   // (both baked again when the room is repainted)
   // the real day outside: the sun, the sky in the windows, the lamp, rain on the glass (daylight.js)
   daylight = makeDaylight({ v, light, outside: { side: sky.material, round: glass.material }, glass: GLASS, side: W0, globe: globeMat, motes: dust });
@@ -272,7 +277,8 @@ function standAt(o, x, y, z) { const { THREE } = gs.hd; o.position.set(x, y, z);
  * The stage, as a game-shaped object: reset(), update(dt), draw(c), resize(w, h), tap(x, y), plus what Claude's tools
  * do (make, change, toss, clear, act). Each tool returns a promise of a sentence saying what really happened.
  */
-export function makeWorld() {
+export function makeWorld({ traceWanted: traced } = {}) {
+  if (traced) traceWanted = traced;
   const { THREE } = gs.hd;
   let W = 360, H = 640, lastAspect = 0, held = null, loose = [], seed = 1, t = 0, motion = null;
   const emberAt = { x: 0, y: 0, z: 0 };

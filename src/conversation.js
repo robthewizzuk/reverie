@@ -1,6 +1,6 @@
 // Conversation mode: listening and speaking as one thing, the way a person talks.
 //
-// The ears (listen.js: the on-device recogniser, or the browser's) and the voice (brain.js's speaker, the engine's
+// The ears (listen.js: the browser's own recogniser) and the voice (brain.js's speaker, the engine's
 // Phonon voice and lip sync) used to be wired together in main.js's frame loop. They are one turn-taking loop here,
 // which always knows whose turn it is and what each side has said:
 //
@@ -8,8 +8,8 @@
 //       ▲                       ▲                                                                 │
 //       └──────── it finishes ──┴─────── you talk over it (it stops, ducks first, and knows where) ◀┘
 //
-// - Its own voice goes through the browser's echo canceller where it can (the engine's talkOver: engine/src/kit/own-voice.js), so it hears you while it talks,
-//   on phones too; the words it has just said are still left out of what it hears (brain.yours), in case.
+// - Its own voice goes through the browser's echo canceller where it can (the engine's talkOver: engine/src/kit/own-voice.js), so on a computer in Chrome it hears you while it talks;
+//   elsewhere it stops listening while it talks (listen.js halfDuplex). The words it has just said are still left out of what it hears (brain.yours), in case.
 // - "Yeah", "mm-hm", "oh wow" while it talks are you listening: it nods and carries on. Said just as it asks you
 //   something, they are your answer.
 // - A pause is taken as the end of your turn sooner after a short, finished-sounding phrase, later after "and", "um" or
