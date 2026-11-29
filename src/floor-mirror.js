@@ -18,8 +18,9 @@ function archShape(THREE, w, h) {
 /**
  * Builds a freestanding arched brass cheval mirror resting flush on the floor (y = 0).
  * Returns { group, glass, upgrade(v), mirror } where upgrade(v) (each frame) settles how the glass reflects (mirror.state).
+ * around(drawing): called round each drawing of the planar mirror's picture (light.js mirrorBounce).
  */
-export function makeFloorMirror({ brassMat, woodMat, x = -1.05, z = -.42, ry = .80 }) {
+export function makeFloorMirror({ brassMat, woodMat, x = -1.05, z = -.42, ry = .80, around = null }) {
   const { THREE, pbr, rbox, Mirror } = gs.hd;
   const group = new THREE.Group();
   group.name = 'floor-mirror';
@@ -95,6 +96,6 @@ export function makeFloorMirror({ brassMat, woodMat, x = -1.05, z = -.42, ry = .
 
   // (fresh: a new silvered glass, made after the room's own reflections (v.room() in light.js) were handed to every
   // material in the room: with those, the traced reflection came out as a pale grey veil of the baked room)
-  const mirror = Mirror(glass, { hide: [back], fresh: () => pbr(...SILVER) });
+  const mirror = Mirror(glass, { hide: [back], fresh: () => pbr(...SILVER), around });
   return { group, glass, upgrade: v => mirror.update(v), mirror };
 }
