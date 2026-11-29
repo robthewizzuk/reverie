@@ -4,16 +4,6 @@
 // that keeps the shade readable, neutral colour with only a touch of warmth, and no light beams or heavy film look.
 import gs from '../engine/src/gamescroll.js';
 import { backZ, WINDOW } from './shell.js';
-import { classify } from '../engine/src/kit/speed.js';
-import { gpuName } from '../engine/src/kit/gpu.js';
-
-/** A laptop or desktop whose graphics chip can ray trace the room's reflections at 60 (not a phone or tablet, not software). */
-export function tracingComputer() {
-  if (typeof navigator === 'undefined') return false;
-  const ua = navigator.userAgent || '', tablet = /Macintosh/.test(ua) && navigator.maxTouchPoints > 1;   // (an iPad says Macintosh)
-  if (/Android|iPhone|iPad|iPod|Mobile/i.test(ua) || tablet) return false;
-  return classify(gpuName(), '', navigator.hardwareConcurrency || 8, navigator.deviceMemory || 8, false, true) === 'top';
-}
 
 // towards the sun: from the window on the left and a little in front, high enough that its patch lands round Reverie
 export const SUN_DIR = [-.8, .62, .3];
@@ -33,13 +23,17 @@ const CORE_LAMP = '#ff7020';     // the light its core casts, as made (moved wit
 export function lightRoom(v, creature, roomBox) {
   const { sun } = gs.hd;
 
-  // Ray traced reflections (the floor mirror, floor-mirror.js) on a computer with a real graphics card or Apple silicon,
-  // never on phones (forcing HD.tracePhones pushes mobile GPUs over budget and causes adaptive quality to drop 3D
-  // resolution). The engine's own rule (HD.traced null) traces only in its Mac and Windows app, so in a browser it
-  // never did: a computer is asked for here outright. Phones and built-in Intel/AMD chips keep the planar mirror.
+  // Ray tracing as the engine decides it (HD.traced null): in its Mac and Windows app on a good chip, never in a
+  // browser, never on phones (forcing HD.tracePhones pushes mobile GPUs over budget and causes adaptive quality to
+  // drop 3D resolution). Everywhere else the floor mirror is planar (floor-mirror.js) and the bounce light the
+  // screen's (light.js liveBounce fallback). Asking for it outright on a browser's computer (2026-11-29, reverie#89)
+  // made opening slow and froze the page several times after "Tap to say hi" on Rob's M5 Mac: the tracer's shaders,
+  // the traced bounce grid's and Ray Regeneration's are built on top of the room's, and the traced copy of the room on
+  // the page's own thread. As an M5 in software WebGPU at 1280 x 800: 2.9 s of the page frozen in the 40 s after the
+  // wake with it, 0.06 s without.
   import('../engine/src/kit/hd3d.js').then(({ HD }) => {
     try {
-      HD.traced = tracingComputer() ? true : null;
+      HD.traced = null;
       HD.tracePhones = false;
       HD.regen = true;
     } catch { /* fallback to defaults */ }
