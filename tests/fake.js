@@ -102,7 +102,7 @@ function plan(body) {
   let m0;
   // (a video on: the line about it rides at the top of what they said)
   const watching = /^\[watching[^\n]*\n/.exec(saidOf(u).replace(/^\[[a-z ]+[,:][^\]]*\]\s*/, ''))?.[0] || '';
-  const said = saidOf(u).replace(/^(\[[a-z ]+[,:][^\]]*\]\s*)?\[watching[^\n]*\n/, '$1').replace(/^\[[a-z ]+[,:][^\]]*\]\s*/, '').toLowerCase().replace(/^(\[(pet|mood|game|garden|achievement|story)\][^\n]*\n+)+(?=\S)/, '');
+  const said = saidOf(u).replace(/^(\[[a-z ]+[,:][^\]]*\]\s*)?\[watching[^\n]*\n/, '$1').replace(/^\[[a-z ]+[,:][^\]]*\]\s*/, '').toLowerCase().replace(/^(\[(pet|mood|game|garden|achievement|morning|story)\][^\n]*\n+)+(?=\S)/, '');
   if ((m0 = /^tell me a (bedtime )?story/.exec(said))) return { text: m0[1] ? 'Snuggle up.' : 'Ooh, story time!', tools: [['story', { action: 'start', title: 'Pip and the Moon', theme: 'a little dragon', prop: 'a tall stone tower', ...(m0[1] ? { calm: true } : {}) }]] };
   if ((m0 = /^\[story\] they tapped a choice: "(.+?)"/.exec(said))) return { text: 'Off they go!', tools: [['story', { action: 'scene', beat: m0[1], time: 'dawn' }]] };
   if (/^\[story\] they tapped (.+) on the stage/.test(said)) return { text: 'Hee hee, that tickles!', tools: [] };
@@ -272,8 +272,8 @@ export async function fakeShop(request) {
       send({ type: 'done', result: { query: q, summary: 'Three shops have it; the second is the best value with free delivery.', kind: 'headphones', best: 2, dropped: 0, ms: 800, offers: [
         { name: `${q} (black)`, retailer: 'Shop One', price: 44.99, was: 59.99, url: 'https://shop-one.example/p/123', site: 'shop-one.example', exact: true, stock: 'in stock', delivery: '£3.95', note: '4.5 stars' },
         { name: `${q} (black)`, retailer: 'Shop Two', price: 47.5, url: 'https://shop-two.example/item/9', site: 'shop-two.example', exact: true, stock: 'in stock', delivery: 'free', note: '' },
-        { name: `${q} (white)`, retailer: 'Shop Three', price: 52, url: 'https://shop-three.example/x', site: 'shop-three.example', exact: true, stock: 'low stock', delivery: 'click and collect', note: '' },
-      ] } });
+        { name: `${q} (white)`, retailer: 'Shop Three', price: 52, url: 'https://shop-three.example/x', site: 'shop-three.example', exact: true, checked: false, stock: 'low stock', delivery: 'click and collect', note: '' },
+      ], leads: [{ name: `${q} Pro`, retailer: 'Shop Four', seen: 89, note: 'price unclear on listing' }] } });
       ctl.close();
     },
   });
