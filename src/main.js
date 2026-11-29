@@ -107,13 +107,13 @@ const MOST_PX = CANVAS_PX;
 // (?direct: a test browser shows the 3D canvas itself as a real one does, instead of copying each frame onto the page's
 // canvas, a read back from the chip that is slow in software and made timings say nothing: tests/startup.mjs)
 const DIRECT = new URLSearchParams(location.search).has('direct');
-let HDK = null;   // (the engine's quality settings, once its 3D part is in)
+let HDK = null, tracing = () => false;   // (the engine's quality settings once its 3D part is in, and whether it ray traces here)
 const crisp = async () => {
-  const { HD } = await import('../engine/src/kit/hd3d.js');
+  const { HD, traceWanted } = await import('../engine/src/kit/hd3d.js');
   HD.leastPx = threeDPixels(TOUCH);
   HD.detailSize = false;
   if (DIRECT) HD.direct = true;
-  HDK = HD;
+  HDK = HD; tracing = traceWanted;
 };
 // ?debug: what the chip is doing, once a second (frames drawn, the chip's own time a frame, the 3D's size, the tier)
 let perfAt = 0, perfN = 0;
@@ -207,7 +207,7 @@ async function boot() {
   status.textContent = 'Waking up…';
   await loadParts(['hd', 'models', 'characters', 'physics3d', 'fx3d']);
   await crisp();
-  world = makeWorld();
+  world = makeWorld({ traceWanted: tracing });
   await whenLoaded(() => world.reset());
   world.resize(W, H);
   world.look = looking;
