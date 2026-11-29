@@ -41,6 +41,7 @@ import { makeLyrics } from './lyrics.js';
 import { makeAquarium } from './aquarium.js';
 import { makeCapsules } from './capsule.js';
 import { makeStorytime } from './storytime.js';
+import { makeEvening } from './evening.js';
 import { makeJam } from './jam.js';
 import { makeRadio } from './radio.js';
 import { makeThemes } from './themes.js';
@@ -56,7 +57,7 @@ const gamebar = $('#gamebar'), gameText = $('#gamebar span'), gameButtons = $('#
 const draw = $('#draw'), book = $('#book'), look = $('#look'), recentre = $('#recentre'), helperList = $('#helpers');
 const debug = new URLSearchParams(location.search).has('debug');
 
-let W = 0, H = 0, world, brain, body, voice, pad, diary, mood, show, shaker, music, helpers, wisps, google, timers, shop, trophies, garden, watch, karaoke, aquarium, capsules, storytime, jam, radio, themes, focus, clock, guide, last = 0, awake = false, captionT = 0, nextAt = 0;
+let W = 0, H = 0, world, brain, body, voice, pad, diary, mood, show, shaker, music, helpers, wisps, google, timers, shop, trophies, garden, watch, karaoke, aquarium, capsules, storytime, evening, jam, radio, themes, focus, clock, guide, last = 0, awake = false, captionT = 0, nextAt = 0;
 // its diary, kept in this browser (memory.js), and today's surprise (daily.js): { surprise, holding, funDay }
 const memory = makeMemory();
 // the morning hello (morning.js): a wave at the window light, then the briefing, with a Skip chip
@@ -233,6 +234,7 @@ function frame(now) {
     wisps?.update(dt); helpers?.tell();
     garden?.update(dt);
     aquarium?.update(dt);
+    evening?.update(dt);
     capsules?.update(dt);
     radio?.update(dt);
     focus?.update(dt);
@@ -375,6 +377,7 @@ async function boot() {
       capsule: input => capsules.command(input),
       story: input => storytime.command(input),
       radio: input => radio.command(input),
+      bedtime: input => evening.command(input),
       guide: input => guide.command(input),
       theme: input => themes.command(input),
       focus: input => focus.command(input),
@@ -407,6 +410,13 @@ async function boot() {
   world.addLine(() => storytime.line());
   radio = makeRadio({ world, onNews: quietNotice });
   world.addLine(() => radio.line());
+  // cosy evenings: the lamp down low late at night, a yawn, and a bedtime story or rain sounds offered once an evening
+  evening = makeEvening({ world, radio, storytime,
+    canTalk: () => awake && !brain.busy && !brain.speaking && !world.creature.state.listening,
+    say: line => brain.speak(line),
+    tell: text => brain.hear(text, { at: performance.now(), news: true }),
+    notice: text => brain.notice(text) });
+  world.addLine(() => evening.line());
   clock = makeClock({ world, onNews: quietNotice });
   themes = makeThemes({ world, radio });
   world.addLine(() => themes.line());
@@ -425,7 +435,7 @@ async function boot() {
   // (which games they play most, for the diary's habits)
   const play0 = world.play.bind(world);
   world.play = (game, o) => { memory.note('play', { game }); return play0(game, o); };
-  window.__reverie = { world, brain, body, gs, voice, pad, memory, learning, diary, today, mood, show, shaker, music, helpers, google, reminders, timers, recapper, shop, achievements, trophies, garden, aquarium, capsules, storytime, radio, clock, guide, themes, focus, watch, karaoke, jam };
+  window.__reverie = { world, brain, body, gs, voice, pad, memory, learning, diary, today, mood, show, shaker, music, helpers, google, reminders, timers, recapper, shop, achievements, trophies, garden, aquarium, capsules, storytime, evening, radio, clock, guide, themes, focus, watch, karaoke, jam };
   achievements.onUnlock(celebrateBadge);
   // its voice (about 48 MB the first time, then from the cache) loaded and its hello written while the light gets
   // ready, so the tap is answered at once: the web version of the engine otherwise loads it with the first line, and
@@ -800,7 +810,7 @@ helperList.addEventListener('click', e => {
 // The line above the chat bar while a game is on: how it stands, and its buttons (Undo, New game, Done).
 let barKey = '';
 function showGame() {
-  const g = world.game, b = g ? g.bar() : (guide?.bar() || watch?.bar() || focus?.bar() || storytime?.bar());
+  const g = world.game, b = g ? g.bar() : (guide?.bar() || watch?.bar() || focus?.bar() || storytime?.bar() || evening?.bar());
   const hide = !b;
   if (gamebar.hidden !== hide) gamebar.hidden = hide;
   if (hide) { barKey = ''; return; }
@@ -816,6 +826,7 @@ gamebar.addEventListener('click', e => {
   if (!g && watch?.on) { watch.button(id); barKey = ''; return; }
   if (!g && focus?.on) { focus.button(id); barKey = ''; return; }
   if (!g && storytime?.on) { storytime.button(id); barKey = ''; return; }
+  if (!g && evening?.on) { evening.button(id); barKey = ''; return; }
   if (!g) return;
   // (Claude hears about both: a new round out loud, as when it calls play; a game put away with the next thing said)
   if (id === 'leave') { const t = g.title; world.stopGame(); brain.notice(`[game] They pressed Done: ${t} is put away.`); }

@@ -66,6 +66,7 @@ Your magic: you can make almost anything appear as a 3D prop in your hands, usin
 - story is Story time: you tell a story and put it on in the room as you go. start dims the room to the story's sky (time, weather) and can make the first piece of scenery (prop). For each character, call character with who it is and what it looks like (prop, 1 to 6 words, like "a tiny green dragon"): you make it, show it in your hands, and it hops down onto the rug as a little stage; it gets a voice of its own (or set voice, pitch, size, speed, effect), which stays theirs for the story, and it hops whenever it speaks again (call character with just its name). Say its line, then character with narrator true to go back to your narrator voice. prop makes a thing for the story (a castle, a boat; big true for scenery). scene moves the story on: beat (a few words), time or weather, a room effect, and leaves (a character or thing that goes off the stage). choose puts two or three short choices on buttons on their screen (a few words each): end most of your turns in a story with a choice, then stop and wait; they tap one ([story] They tapped a choice) or just say what happens, and either way follow it. Tell it two or three spoken sentences at a time, and keep it to about five or six scenes, with up to four characters. end clears the stage, and brings back your own voice and the real sky: call it when the story is over or they want to stop. calm true at start is a bedtime story: gentle and slow, no loud effects, a sleepy happy ending, and choices only if they are awake enough to want them. Messages starting [story] are news from it, not them talking.
 - jam starts a Pocket Jam Session: a live looping groove with party lights and 6 tap-able sound pads on screen. Control style (lofi, funk, disco, pop, rock, jazz, bossa, reggae, electro, arcade), mood, bpm (or faster/slower), and toggle drums, bass, chords or lead on/off by voice!
 - radio tunes the retro wooden radio on your desk to cosy procedural soundscapes (fireplace, rain, forest, waves, cafe, lofi) without needing Spotify. They can also tap the radio to cycle stations.
+- bedtime is for cosy evenings: late at night the lamp is already turned down and you are sleepy. what rain plays soft rain sounds (and rain on the window) that fade away by themselves in half an hour, with the lights a little lower; stop turns it off; offer shows them Bedtime story, Rain sounds and Not now buttons. For a bedtime story use the story tool with calm true. Speak softly and briefly while the bedtime rain plays.
 - theme transforms the entire room in one sweep (spaceship, cabin, underwater, halloween, enchanted, sakura, cyberpunk, default) coordinating room colours, your glow, sky/weather, effects and radio, or saves/deletes their custom room presets.
 - focus starts a Pomodoro / Focus Buddy session (default 25 min): you put on glasses, sit quietly studying with them, optionally put on a cosy radio station, and celebrate with a 5-minute break offer when the timer chimes.
 - think_harder hands this question to a deeper-thinking you. Use it only for questions that need real reasoning, careful facts, maths or code; say a short line first, like "Ooh, let me think about that one."
@@ -511,6 +512,13 @@ export const TOOLS = [
       lead: { type: 'boolean', description: 'Turn lead melody on or off.' },
       pad: { type: 'string', enum: ['kick', 'snare', 'clap', 'bell', 'zap', 'pop'], description: 'pad: which sound pad to hit.' },
     }, ['action']),
+  },
+  {
+    name: 'bedtime',
+    description: 'Cosy evenings: rain plays soft bedtime rain (and rain on the window) that fades away by itself in 30 minutes and dims the lights a little more; stop turns it off; offer shows the Bedtime story / Rain sounds / Not now buttons.',
+    input_schema: strict({
+      what: { type: 'string', enum: ['rain', 'stop', 'offer'] },
+    }, ['what']),
   },
   {
     name: 'radio',

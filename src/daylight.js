@@ -74,11 +74,12 @@ export function makeDaylight({ v, light, outside, glass, side, globe, motes }) {
   const now = {}, goal = {}, baked = {};
   for (const k of COLOURS) { now[k] = C(KEYS[4][1][k]); goal[k] = C(KEYS[4][1][k]); }
   for (const k of NUMBERS) { now[k] = KEYS[4][1][k]; goal[k] = now[k]; }
-  Object.assign(now, { night: 0, cloud: 0, rain: 0, snow: 0, fog: 0, stars: 0, aurora: 0, fireflies: 0, autumn: 0 });
-  Object.assign(goal, { night: 0, cloud: 0, rain: 0, snow: 0, fog: 0, stars: 0, aurora: 0, fireflies: 0, autumn: 0 });
+  Object.assign(now, { cosy: 0, night: 0, cloud: 0, rain: 0, snow: 0, fog: 0, stars: 0, aurora: 0, fireflies: 0, autumn: 0 });
+  Object.assign(goal, { cosy: 0, night: 0, cloud: 0, rain: 0, snow: 0, fog: 0, stars: 0, aurora: 0, fireflies: 0, autumn: 0 });
   const dirNow = new THREE.Vector3(-.8, .62, .3).normalize(), dirGoal = dirNow.clone();
   let asked = { time: 'live', weather: 'live' }, storm = false, moon = { phase: .5, lit: 1, up: true }, label = 'day', settleT = 0, bakeAt = 3;
   let t = 0, lookT = 0, paintT = 0, painted = '', flashT = 0, nextFlash = 8, thunderIn = -1, bed = null, soundOn = false;
+  let dim = 0, dimBake = false;   // (cosy evenings, evening.js: how far the night light is turned down, 0..1)
 
   // ---- the sky outside, painted on two small pictures (the side window's and the round one's, with the moon)
   const paint = (size, withMoon) => {
@@ -273,13 +274,21 @@ export function makeDaylight({ v, light, outside, glass, side, globe, motes }) {
     goal.lamp += (1 - goal.night) * w.cloud * .7; goal.globe += (1 - goal.night) * w.cloud * .6; goal.exposure += .04 * w.cloud * (1 - goal.night);
     goal.motes *= 1 - w.cloud;
     if (w.cloud > .3) goal.sun.lerp(C('#eef0f4'), w.cloud * .6);
+    // cosy evenings (evening.js): late at night the lamp, its globe, the moonlight and the soft fill go down a little,
+    // a little more at bedtime. Only as much as it is night in the window, so a dimmed evening never darkens the day.
+    const cosy = dim * goal.night;
+    goal.cosy = cosy;
+    if (cosy > 0) {
+      goal.lamp *= 1 - .4 * cosy; goal.globe *= 1 - .35 * cosy; goal.reach *= 1 - .1 * cosy; goal.sunI *= 1 - .3 * cosy;
+      goal.envI *= 1 - .35 * cosy; goal.hemiI *= 1 - .3 * cosy; goal.exposure -= .05 * cosy;
+    }
     // the sun's way in: lower towards evening, from the front of the window in the morning and further back later
     const up = goal.up * Math.PI / 180, z = morning ? .45 : -.02;
     dirGoal.set(-.8 * Math.cos(up), Math.sin(up), z * Math.cos(up)).normalize();
     return goal;
   }
 
-  const ALL_NUMBERS = [...NUMBERS, 'night', 'cloud', 'rain', 'snow', 'fog', 'stars', 'aurora', 'fireflies', 'autumn'];
+  const ALL_NUMBERS = [...NUMBERS, 'cosy', 'night', 'cloud', 'rain', 'snow', 'fog', 'stars', 'aurora', 'fireflies', 'autumn'];
   const LAMP_COL = new THREE.Color();
   let hadFlash = false, dropsActive = false;
 
@@ -292,7 +301,7 @@ export function makeDaylight({ v, light, outside, glass, side, globe, motes }) {
     if (v.scene.background) v.scene.background.copy(BG).lerp(now.low, now.night);
     light.lamp.i = now.lamp; light.lamp.reach = now.reach;
     // (at night the lamp is a softer warm white and the core's own light is turned down: the room cosy, not orange)
-    light.lamp.col = '#' + LAMP_COL.copy(LAMP_DAY).lerp(LAMP_NIGHT, now.night).getHexString(); light.coreK = 1 - .25 * now.night; light.night = now.night;
+    light.lamp.col = '#' + LAMP_COL.copy(LAMP_DAY).lerp(LAMP_NIGHT, now.night).getHexString(); light.coreK = (1 - .25 * now.night) * (1 - .4 * now.cosy); light.night = now.night; light.cosy = now.cosy;
     // (the round room is closed all round, so at night a little more of the soft light by the camera keeps its face read)
     if (v.faceLit) v.faceLit.strength = .16 + .24 * now.night;
     globe.emissiveIntensity = now.globe;
@@ -345,7 +354,7 @@ export function makeDaylight({ v, light, outside, glass, side, globe, motes }) {
 
   return {
     /** What it shows now: { label ('day', 'golden hour', 'sunset', 'evening', 'night'...), night 0..1, cloud, rain, snow, fog, aurora, fireflies, autumn, asked }. */
-    get state() { return { label, night: now.night, cloud: now.cloud, rain: now.rain, snow: now.snow, fog: now.fog, aurora: now.aurora, fireflies: now.fireflies, autumn: now.autumn, storm, asked: { ...asked } }; },
+    get state() { return { label, dim, night: now.night, cloud: now.cloud, rain: now.rain, snow: now.snow, fog: now.fog, aurora: now.aurora, fireflies: now.fireflies, autumn: now.autumn, storm, asked: { ...asked } }; },
     update(dt) {
       t += dt;
       if ((lookT -= dt) <= 0) { lookT = 5; target(); }
@@ -376,7 +385,7 @@ export function makeDaylight({ v, light, outside, glass, side, globe, motes }) {
       }
       // the bounce light and reflections, baked again once the light has settled somewhere new (staggered so we never stall)
       if (pendingBounceBake) { pendingBounceBake = false; light.bounce?.bake?.(); }
-      else if ((bakeAt -= dt) <= 0 && drift() > .45 && moved < .08) { bakeAt = 20; rebake(); }
+      else if ((bakeAt -= dt) <= 0 && (drift() > .45 || dimBake && drift() > .1) && moved < .08) { bakeAt = 20; dimBake = false; rebake(); }
       if (soundOn && (now.rain > .01 || storm || bed)) rainSound();
     },
     /** Shows another sky: time ('live', 'sunset', 'night'...) and/or weather ('live', 'rain', 'snow'...). Resolves a sentence. */
@@ -402,6 +411,9 @@ export function makeDaylight({ v, light, outside, glass, side, globe, motes }) {
       if (late > .5) bits.push("it is late at night and you are a bit sleepy");
       return bits.join('; ');
     },
+    /** How far the night light is turned down for a cosy evening, 0..1 (evening.js). Eased in like the rest of the light. */
+    get dim() { return dim; },
+    set dim(k) { k = clamp(+k || 0, 0, 1); if (Math.abs(k - dim) < .01) return; dim = k; lookT = 0; dimBake = true; },
     /** The rain's sound (once the page may make sound). */
     sound(on = true) { soundOn = on; },
     /** Bakes the bounce light again now (after the room changed). */
