@@ -35,6 +35,14 @@ function plan(body) {
   const results = Array.isArray(u.content) ? u.content.filter(b => b.type === 'tool_result') : [];
   if (results.length) {
     const r = String(results[0].content ?? '');
+    // (story time first: a made character's result says what was made, then who is speaking)
+    if (/^(Storytime started|A calm bedtime story started)/.test(r)) return { text: 'Once upon a time, a little dragon lived by a tall stone tower.', tools: [['story', { action: 'character', character: 'Pip', prop: 'a tiny green dragon' }]] };
+    if (/You are speaking as /.test(r)) return { text: 'Hello! I am Pip, and I want an adventure!', tools: [['story', { action: 'character', narrator: true }]] };
+    if (/^Back to your narrator voice/.test(r)) return { text: 'Should Pip fly to the moon, or dig for treasure?', tools: [['story', { action: 'choose', choices: ['Fly to the moon', 'Dig for treasure'] }]] };
+    if (/^Buttons for /.test(r)) return { text: 'Which shall it be?', tools: [] };
+    if (/now standing on the rug\.$/.test(r)) return { text: 'Look at that!', tools: [] };
+    if (/went off the stage|^Scene updated/.test(r)) return { text: 'And off they went.', tools: [] };
+    if (/^The story \(/.test(r)) return { text: 'The end!', tools: [] };
     if (/^weather in|location is not shared|did not answer/i.test(r)) return { text: 'Looks like a cosy day for staying in with me.', tools: [] };
     if (/^You (are now wearing|took off)/.test(r)) return { text: 'How do I look?', tools: [] };
     if (/^your voice is now/i.test(r)) return { text: 'How do I sound now?', tools: [] };
@@ -47,7 +55,7 @@ function plan(body) {
     if (/camera window is open/i.test(r)) return { text: 'Go on, show me something!', tools: [] };
     if (/drawing pad is open/i.test(r)) return { text: 'Go on, draw me something!', tools: [] };
     if (/shopping helper has gone off/.test(r)) return { text: 'Off it goes, shopping!', tools: [] };
-    if (/^Made .*as your pet|does |is now called|gone off/.test(r)) return { text: 'Aww, look at it!', tools: [] };
+    if (/^Made .*as your pet|does |is now called|gone off|^Lesson|doesn't know|still learning|Not yet/.test(r)) return { text: 'Aww, look at it!', tools: [] };
     if (/^Sent \w+ (off|back out)/.test(r)) return { text: 'Off it goes!', tools: [] };
     if (/^Not sent/.test(r)) return { text: 'Hmm, my helpers are busy.', tools: [] };
     if (/ is (searching|reading|getting started|thinking|writing)| finished| was called back|full report/.test(r)) return { text: 'Let me see, my helpers are busy bees.', tools: [] };
@@ -94,7 +102,13 @@ function plan(body) {
   let m0;
   // (a video on: the line about it rides at the top of what they said)
   const watching = /^\[watching[^\n]*\n/.exec(saidOf(u).replace(/^\[[a-z ]+[,:][^\]]*\]\s*/, ''))?.[0] || '';
-  const said = saidOf(u).replace(/^(\[[a-z ]+[,:][^\]]*\]\s*)?\[watching[^\n]*\n/, '$1').replace(/^\[[a-z ]+[,:][^\]]*\]\s*/, '').toLowerCase().replace(/^(\[(pet|mood|game|garden|achievement)\][^\n]*\n+)+(?=\S)/, '');
+  const said = saidOf(u).replace(/^(\[[a-z ]+[,:][^\]]*\]\s*)?\[watching[^\n]*\n/, '$1').replace(/^\[[a-z ]+[,:][^\]]*\]\s*/, '').toLowerCase().replace(/^(\[(pet|mood|game|garden|achievement|morning|story)\][^\n]*\n+)+(?=\S)/, '');
+  if ((m0 = /^tell me a (bedtime )?story/.exec(said))) return { text: m0[1] ? 'Snuggle up.' : 'Ooh, story time!', tools: [['story', { action: 'start', title: 'Pip and the Moon', theme: 'a little dragon', prop: 'a tall stone tower', ...(m0[1] ? { calm: true } : {}) }]] };
+  if ((m0 = /^\[story\] they tapped a choice: "(.+?)"/.exec(said))) return { text: 'Off they go!', tools: [['story', { action: 'scene', beat: m0[1], time: 'dawn' }]] };
+  if (/^\[story\] they tapped (.+) on the stage/.test(said)) return { text: 'Hee hee, that tickles!', tools: [] };
+  if (/^the dragon flies away/.test(said)) return { text: 'Whoosh!', tools: [['story', { action: 'scene', beat: 'Pip flew home', leaves: 'Pip' }]] };
+  if (/^make a castle for the story/.test(said)) return { text: 'A castle!', tools: [['story', { action: 'prop', prop: 'a pink castle', big: true }]] };
+  if (/^(the end|end the story)/.test(said)) return { text: 'And they all lived happily ever after.', tools: [['story', { action: 'end' }]] };
   if (/^\[(reminder|timer)\]/.test(said)) return { text: /\[timer\]/.test(said) ? "Ding ding, time's up!" : 'Psst, it is time!', tools: [] };
   if ((m0 = /set a timer for (\d+(?:\.\d+)?) (seconds?|minutes?)(?: for (?:the )?(.+))?/.exec(said))) return { text: 'Timer coming up.', tools: [['reminder', { action: 'set', kind: 'timer', minutes: +m0[1] / (m0[2][0] === 's' ? 60 : 1), what: m0[3] || '' }]] };
   if ((m0 = /remind me at (\S+) to (.+)/.exec(said))) return { text: 'I will.', tools: [['reminder', { action: 'set', at: m0[1], what: m0[2] }]] };
@@ -176,6 +190,7 @@ function plan(body) {
   if (/^pick (the|a) (flower|strawberry)/.test(said)) return { text: 'Snip!', tools: [['garden', { action: 'pick' }]] };
   if (/^\[garden\]/.test(said)) return { text: 'Look at them grow!', tools: [] };
   if ((m = /(?:get|make) (?:me )?an? (?:pet )?(\w+)(?: called (\w+))?/.exec(said)) && /pet|called/.test(said)) return { text: 'A pet! Hold on.', tools: [['pet', { action: 'make', animal: m[1], ...(m[2] ? { name: m[2] } : {}) }]] };
+  if ((m = /^(?:train|teach) (?:the )?pet (sit|jump|spin|come|sleep|play_dead|zoomies|dance)/.exec(said))) return { text: 'Lesson time!', tools: [['pet', { action: 'train', trick: m[1] }]] };
   if ((m = /^pet (sit|jump|spin|come|sleep|play_dead|zoomies|dance)/.exec(said))) return { text: 'Watch this.', tools: [['pet', { action: 'trick', trick: m[1] }]] };
   // building together: "let's build a house from a wooden crate", "add a red roof on top full", "add a chimney on top of the roof right"
   if ((m = /^let'?s build (.+?) (?:from|with|on) (an? .+)$/.exec(said))) return { text: 'Ooh, a building project!', tools: [['build', { action: 'start', name: m[1], part: m[2] }]] };
@@ -266,8 +281,8 @@ export async function fakeShop(request) {
       send({ type: 'done', result: { query: q, summary: 'Three shops have it; the second is the best value with free delivery.', kind: 'headphones', best: 2, dropped: 0, ms: 800, offers: [
         { name: `${q} (black)`, retailer: 'Shop One', price: 44.99, was: 59.99, url: 'https://shop-one.example/p/123', site: 'shop-one.example', exact: true, stock: 'in stock', delivery: '£3.95', note: '4.5 stars' },
         { name: `${q} (black)`, retailer: 'Shop Two', price: 47.5, url: 'https://shop-two.example/item/9', site: 'shop-two.example', exact: true, stock: 'in stock', delivery: 'free', note: '' },
-        { name: `${q} (white)`, retailer: 'Shop Three', price: 52, url: 'https://shop-three.example/x', site: 'shop-three.example', exact: true, stock: 'low stock', delivery: 'click and collect', note: '' },
-      ] } });
+        { name: `${q} (white)`, retailer: 'Shop Three', price: 52, url: 'https://shop-three.example/x', site: 'shop-three.example', exact: true, checked: false, stock: 'low stock', delivery: 'click and collect', note: '' },
+      ], leads: [{ name: `${q} Pro`, retailer: 'Shop Four', seen: 89, note: 'price unclear on listing' }] } });
       ctl.close();
     },
   });

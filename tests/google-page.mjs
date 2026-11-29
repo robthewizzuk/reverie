@@ -40,7 +40,8 @@ await page.waitForFunction(() => window.__reverie, null, { timeout: 180000 });
 await page.waitForSelector('#wake:not([hidden])', { timeout: 90000 });
 ok(await page.evaluate(() => window.__reverie.google.status?.connected && window.__reverie.google.status.email === 'rob@example.com'), 'the page knows it is connected');
 await page.click('#wake');
-await page.waitForFunction(() => window.__reverie.brain.history.length >= 2 && !window.__reverie.brain.busy, null, { timeout: 60000 }).catch(() => fail('no briefing'));
+// (on a morning the briefing comes after its walk to the window, and a badge's news may go first)
+await page.waitForFunction(() => window.__reverie.brain.history.some(m => typeof m.content === 'string' && /\[A new day/.test(m.content)) && !window.__reverie.brain.busy, null, { timeout: 90000 }).catch(() => fail('no briefing'));
 const first = await page.evaluate(() => window.__reverie.brain.history.find(m => typeof m.content === 'string' && /\[A new day/.test(m.content))?.content || '');
 console.log("briefing:", first.slice(0, 300));
 ok(/Their calendar today: .*(Dentist|Football)|Nothing else on their calendar today/.test(first), 'the calendar is in the briefing');

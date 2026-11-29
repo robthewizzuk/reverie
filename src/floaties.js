@@ -25,10 +25,13 @@ const star = x => {
   x.closePath(); x.fill();
 };
 
+// a question mark, drawn as strokes and a dot (no font), for a pet puzzled by a trick it doesn't know yet
+const what = x => { x.strokeStyle = x.fillStyle = '#ffffff'; x.lineWidth = 8; x.lineCap = 'round'; x.beginPath(); x.arc(32, 22, 12, Math.PI * 1.05, Math.PI * 2.35); x.quadraticCurveTo(32, 36, 32, 42); x.stroke(); x.beginPath(); x.arc(32, 54, 4.5, 0, Math.PI * 2); x.fill(); };
+
 /** makeFloaties(scene): burst(at, { kind, n, colour }), update(dt). */
 export function makeFloaties(scene) {
   const { THREE } = gs.hd;
-  const pics = { heart: picture(THREE, heart), z: picture(THREE, zed), star: picture(THREE, star) };
+  const pics = { heart: picture(THREE, heart), z: picture(THREE, zed), star: picture(THREE, star), what: picture(THREE, what) };
   const pool = [];
   for (let i = 0; i < POOL; i++) {
     const s = new THREE.Sprite(new THREE.SpriteMaterial({ map: pics.heart, transparent: true, depthWrite: false }));
@@ -36,8 +39,8 @@ export function makeFloaties(scene) {
     pool.push({ s, t: 0, life: 0, vx: 0, vy: 0, vz: 0, size: 0, spin: 0 });
   }
   return {
-    /** Sends up n of them from a point ({ x, y, z }); kind 'heart', 'z' or 'star'. */
-    burst(at, { kind = 'heart', n = 5, colour = kind === 'z' ? '#cfe0ff' : kind === 'star' ? '#ffe27a' : '#ff7a9a', size = kind === 'z' ? .05 : .055, spread = .12, rise = .35 } = {}) {
+    /** Sends up n of them from a point ({ x, y, z }); kind 'heart', 'z', 'star' or 'what' (a question mark). */
+    burst(at, { kind = 'heart', n = 5, colour = kind === 'z' ? '#cfe0ff' : kind === 'star' ? '#ffe27a' : kind === 'what' ? '#bfe3ff' : '#ff7a9a', size = kind === 'z' ? .05 : .055, spread = .12, rise = .35 } = {}) {
       for (let i = 0; i < n; i++) {
         const p = pool.find(p => !p.life) || pool.reduce((a, b) => (a.t / a.life > b.t / b.life ? a : b));
         p.s.material.map = pics[kind]; p.s.material.color.set(colour); p.s.material.needsUpdate = true;
