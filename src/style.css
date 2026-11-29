@@ -190,6 +190,9 @@ html, body { margin: 0; height: 100%; background: var(--bg); color: var(--ink); 
 #shop .card { flex: none; width: min(72%, 230px); scroll-snap-align: start; display: flex; flex-direction: column; gap: 4px; padding: 10px 12px 12px;
   border-radius: 16px; background: #fbf3e2; color: #3b2a1e; }
 #shop .card.picked { outline: 3px solid var(--accent); }
+#shop .card.leads { background: #f1e6d0; }
+#shop .card.leads ul { margin: 2px 0 0; padding: 0 0 0 16px; font: 500 12.5px/1.35 system-ui, sans-serif; }
+#shop .card.leads li + li { margin-top: 3px; }
 #shop .card header { display: flex; align-items: center; gap: 6px; font: 600 12px system-ui, sans-serif; color: #8a6a50; }
 #shop .card .n { display: grid; place-items: center; width: 20px; height: 20px; border-radius: 50%; background: #3b2a1e; color: #fbf3e2; font-size: 11px; }
 #shop .card .shop { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }

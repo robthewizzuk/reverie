@@ -29,14 +29,23 @@ async function readEvents(res, onEvent) {
   }
 }
 
+const leadLine = l => `${l.name}${l.retailer ? ` at ${l.retailer}` : ''}${l.seen ? ` (seen around ${gbp(l.seen)}, not confirmed)` : ''}`;
+
 /** The offers as Reverie hears them: short, numbered as on the cards. Exported for the tests. */
 export function newsOf(r) {
-  if (!r.offers.length) return `[shop] Your shopping helper looked for "${r.query}" but found nothing it could link to. ${r.summary}`.trim();
+  const leads = r.leads || [];
+  if (!r.offers.length) {
+    if (!leads.length) return `[shop] Your shopping helper looked for "${r.query}" but found nothing it could link to. ${r.summary}`.trim();
+    return `[shop] Your shopping helper looked for "${r.query}" but couldn't confirm a price on any product's own page, so there are no offers to buy from. ${r.summary}\n`
+      + `Models it saw, shown on their screen as "worth a look" without links: ${leads.map(leadLine).join('; ')}.\n`
+      + `Tell them that in a sentence or two, naming a couple of them; prices it only glimpsed are rough, so say "about". Offer to look again for one of them by name.`;
+  }
   const cheapest = r.offers.reduce((a, o, i) => o.price < r.offers[a].price ? i : a, 0);
   const lines = r.offers.map((o, i) => `${i + 1}. ${o.name}: ${gbp(o.price)}${o.was ? ` (was ${gbp(o.was)})` : ''} at ${o.retailer}${o.delivery ? ', delivery ' + o.delivery : ''}${o.stock !== 'unknown' ? ', ' + o.stock : ''}${o.note ? ', ' + o.note : ''}.`);
   return `[shop] Your shopping helper is back with ${r.offers.length} offer${r.offers.length > 1 ? 's' : ''} for "${r.query}", shown as numbered cards on their screen (prices as the shops showed them just now):\n${lines.join('\n')}\n`
+    + (leads.length ? `Also seen but not confirmed (no number, no link): ${leads.map(leadLine).join('; ')}.\n` : '')
     + `Cheapest: number ${cheapest + 1}.${r.best ? ` Helper's pick: number ${r.best}.` : ''} ${r.summary}\n`
-    + `Tell them in a sentence or two: the cheapest and your pick, the price said naturally. Don't read the list or any links. If they want one, use shop with action buy.`;
+    + `Tell them in a sentence or two: the cheapest and your pick, the price said naturally. Don't read the list or any links. If they want one, use shop action buy.`;
 }
 
 /** el: the #shop element. world: the stage (to hold up a model of the thing). onNews(text, loud): to Reverie. */
@@ -44,6 +53,13 @@ export function makeShop({ el, world, onNews = () => {} }) {
   const head = el.querySelector('.head span'), cards = el.querySelector('.cards'), confirm = el.querySelector('.confirm');
   let result = null, busy = null, progress = '', picked = 0;
   try { result = JSON.parse(localStorage.getItem(KEEP_KEY) || 'null')?.result || null; } catch { result = null; }
+
+  // models it saw but couldn't confirm: no link to buy from, the price only as a rough "seen"
+  const leadsCard = leads => !leads?.length ? '' : `<article class="card leads">
+        <header><span class="shop">Worth a look</span></header>
+        <ul>${leads.map(l => `<li><b>${esc(l.name)}</b>${l.retailer ? ` · ${esc(l.retailer)}` : ''}${l.seen ? ` · about ${esc(gbp(l.seen))}` : ''}</li>`).join('')}</ul>
+        <p class="meta">Prices not confirmed on the product page.</p>
+      </article>`;
 
   function render() {
     el.classList.toggle('busy', !!busy);
@@ -62,10 +78,10 @@ export function makeShop({ el, world, onNews = () => {} }) {
         <header><span class="n">${i + 1}</span><span class="shop">${esc(o.retailer)}</span>${tags}</header>
         <h4>${esc(o.name)}</h4>
         <p class="price">${esc(gbp(o.price))}${o.was ? ` <s>${esc(gbp(o.was))}</s>` : ''}</p>
-        <p class="meta">${esc([o.stock !== 'unknown' ? o.stock : '', o.delivery ? 'delivery ' + o.delivery : '', o.note].filter(Boolean).join(' · '))}</p>
+        <p class="meta">${esc([o.checked === false ? 'price from search, check on the page' : '', o.stock !== 'unknown' ? o.stock : '', o.delivery ? 'delivery ' + o.delivery : '', o.note].filter(Boolean).join(' · '))}</p>
         ${url ? `<a class="go" href="${esc(url)}" target="_blank" rel="noopener noreferrer" data-n="${i + 1}">See it at ${esc(o.site)} ↗</a>` : ''}
       </article>`;
-    }).join('') : `<p class="wait">${esc(result.summary || 'Nothing found.')}</p>`;
+    }).join('') + leadsCard(result.leads) : (result.leads?.length ? `<p class="wait">${esc(result.summary || 'No prices could be confirmed.')}</p>` + leadsCard(result.leads) : `<p class="wait">${esc(result.summary || 'Nothing found.')}</p>`);
     const o = picked && result.offers[picked - 1], url = o && safeUrl(o.url);
     confirm.hidden = !url;
     if (url) {
@@ -89,7 +105,7 @@ export function makeShop({ el, world, onNews = () => {} }) {
     }
   });
 
-  async function find({ query, budget, notes }) {
+  async function find({ query, budget, around, notes }) {
     query = String(query || '').trim().slice(0, 200);
     if (!query) return { text: 'Not done: say what to look for.', error: true };
     if (busy) return `Your helper is still out looking for "${busy.query}". Wait for it.`;
@@ -98,7 +114,7 @@ export function makeShop({ el, world, onNews = () => {} }) {
     (async () => {
       try {
         const res = await fetch(API, { method: 'POST', headers: { 'content-type': 'application/json' }, signal: ctl.signal,
-          body: JSON.stringify({ query, ...(budget > 0 ? { budget } : {}), ...(notes ? { notes: String(notes).slice(0, 300) } : {}) }) });
+          body: JSON.stringify({ query, ...(budget > 0 ? { budget, ...(around === true ? { around: true } : {}) } : {}), ...(notes ? { notes: String(notes).slice(0, 300) } : {}) }) });
         if (!res.ok) { const e = await res.json().catch(() => ({})); throw new Error(e.error || `the shop helper said ${res.status}`); }
         let got = null, failed = null;
         await readEvents(res, ev => {
@@ -110,7 +126,7 @@ export function makeShop({ el, world, onNews = () => {} }) {
         result = got; busy = null;
         try { localStorage.setItem(KEEP_KEY, JSON.stringify({ result, at: Date.now() })); } catch { /* private window */ }
         show(); render();
-        console.info(`[reverie] shop: ${result.offers.length} offers for "${query}" in ${Math.round((result.ms || 0) / 1000)} s`);
+        console.info(`[reverie] shop: ${result.offers.length} offers, ${result.leads?.length || 0} leads for "${query}" in ${Math.round((result.ms || 0) / 1000)} s (${result.searches ?? '?'} searches, ${result.pages ?? '?'} pages)`);
         onNews(newsOf(result), true);
         // it holds up a little model of the thing (not in the middle of a game)
         if (result.offers.length && result.kind && !world.game) world.make(result.kind).catch(() => {});
@@ -120,7 +136,7 @@ export function makeShop({ el, world, onNews = () => {} }) {
         onNews(stopped ? `[shop] They called the shopping helper back before it finished looking for "${query}".` : `[shop] The shopping helper couldn't finish looking for "${query}": ${String(e?.message || e).slice(0, 120)}. Say sorry lightly and offer to try again.`, !stopped);
       }
     })();
-    return `Your shopping helper has gone off to look across UK shops for "${query}"${budget > 0 ? ` (up to ${gbp(budget)})` : ''}. It takes about a minute; you'll get its offers as [shop] news, and cards appear on their screen. Say a short line while it looks, and nothing about prices yet.`;
+    return `Your shopping helper has gone off to look across UK shops for "${query}"${budget > 0 ? ` (up to ${gbp(budget)})` : ''}. It takes a minute or two, because it checks each price on the shop's own page; you'll get its offers as [shop] news, and cards appear on their screen. Say a short line while it looks, and nothing about prices yet.`;
   }
 
   function buy({ pick }) {
@@ -146,7 +162,7 @@ export function makeShop({ el, world, onNews = () => {} }) {
     tool: async input => {
       // (streamed tool inputs are not checked by the API)
       if (!['find', 'show', 'buy'].includes(input?.action)) return { text: 'Not done: action must be find, show or buy.', error: true };
-      if (['query', 'notes'].some(k => input[k] != null && typeof input[k] !== 'string') || ['budget', 'pick'].some(k => input[k] != null && typeof input[k] !== 'number')) return { text: 'Not done: query and notes are text, budget and pick are numbers.', error: true };
+      if (['query', 'notes'].some(k => input[k] != null && typeof input[k] !== 'string') || ['budget', 'pick'].some(k => input[k] != null && typeof input[k] !== 'number') || (input.around != null && typeof input.around !== 'boolean')) return { text: 'Not done: query and notes are text, budget and pick are numbers, around is true or false.', error: true };
       return input.action === 'find' ? find(input) : input.action === 'buy' ? buy(input) : list();
     },
     show: () => { show(); render(); }, hide,
