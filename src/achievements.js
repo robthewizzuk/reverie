@@ -55,6 +55,8 @@ export const ACHIEVEMENTS = [
   A('streak_7', 'A week of fun', 'visited seven days in a row', 'friends', 'gold', ['best', 'streak', 7], { passive: true }),
   A('days_30', 'Old friends', 'spent thirty days together', 'friends', 'gold', ['best', 'days', 30], { passive: true }),
   A('pet_1', 'Pet pal', 'gave Reverie a pet', 'friends', 'bronze', ['count', 'pet', 1]),
+  A('trick_1', 'Clever pet', 'taught the pet a new trick', 'friends', 'bronze', ['set', 'tricks', 1]),
+  A('tricks_7', 'Star pupil', 'taught the pet every trick', 'friends', 'gold', ['set', 'tricks', 7]),
   A('pat_20', 'Head scratches', 'patted the pet twenty times', 'friends', 'silver', ['count', 'pat', 20]),
   A('poke_10', 'Boop!', 'booped Reverie ten times', 'friends', 'bronze', ['count', 'poke', 10]),
   A('overjoyed', 'Best of friends', 'made Reverie overjoyed', 'friends', 'gold', ['count', 'overjoyed', 1]),
