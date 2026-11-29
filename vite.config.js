@@ -3,7 +3,7 @@
 // (server/dev.js) runs in the dev server only, with the key read from .env.local or the shell.
 import { readFileSync, existsSync } from 'node:fs';
 import { resolve } from 'node:path';
-import { rapierWasmFiles } from './engine/vite.config.js';
+import { rapierWasmFiles, keepWorklets } from './engine/vite.config.js';
 import { reverieApi } from './server/dev.js';
 
 // Server-side settings (ANTHROPIC_API_KEY, REVERIE_*): from .env.local, then the shell. Never given to the page:
@@ -42,6 +42,7 @@ export default {
   base: './',
   plugins: [ezTreeInCode(), rapierWasmFiles(), reverieApi(serverEnv())],
   server: { fs: { allow: ['.'] } },
-  build: { target: 'es2022' },
+  // (the engine's audio worklets stay files of their own: a worklet can't load from a data: URL under a strict CSP)
+  build: { target: 'es2022', assetsInlineLimit: keepWorklets },
   worker: { format: 'es' },
 };

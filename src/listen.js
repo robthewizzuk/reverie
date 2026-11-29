@@ -18,19 +18,20 @@
 // as said, there and then. If the recogniser's final turns out the same, it is dropped; if they went on, or it heard
 // the words differently, the whole phrase comes again as { more: true }, to be asked instead of the first part.
 
-import { LocalStt } from './stt-local.js';
+import { LocalSpeech } from '../engine/src/kit/speech.js';
+import { ML_VERSION } from '../engine/src/kit/vision-files.js';
+import { sameWords } from '../engine/src/kit/turns.js';
+import { HOTWORDS, FIXES } from './hearing-words.js';
+
+// The engine's on-device recogniser (Silero VAD + Zipformer 20M), its models from the games host, tuned for Reverie:
+// the words it should favour, and what it mishears in this room.
+const GAMES = String((import.meta.env && import.meta.env.VITE_GAMES_URL) || '').replace(/\/+$/, '');
+const ML = GAMES ? `${GAMES}/ml/${ML_VERSION}/` : `ml/${ML_VERSION}/`;
 
 const R = typeof window !== 'undefined' && (window.SpeechRecognition || window.webkitSpeechRecognition);
 const STT_PARAM = typeof location !== 'undefined' ? new URLSearchParams(location.search).get('stt') : null;
 const WANT_LOCAL = STT_PARAM !== 'browser' && typeof Worker !== 'undefined' && typeof navigator !== 'undefined' && !!navigator.mediaDevices?.getUserMedia && !navigator.webdriver;
-/** The same words, near enough: a recogniser's final often differs from what it showed by a word ("to" for "two"),
- * which is not worth asking again for. */
-export function sameWords(a, b) {
-  const x = String(a).split(' ').filter(Boolean), y = String(b).split(' ').filter(Boolean);
-  if (x.length !== y.length) return false;
-  let d = 0; for (let i = 0; i < x.length; i++) if (x[i] !== y[i]) d++;
-  return d <= Math.max(1, Math.floor(x.length / 5));
-}
+export { sameWords };
 const norm = s => String(s).toLowerCase().replace(/[^\p{L}\p{N}' ]+/gu, ' ').replace(/\s+/g, ' ').trim();
 const ua = typeof navigator !== 'undefined' ? navigator.userAgent : '';
 /** Edge (desktop and phone): its recogniser ignores a track and the device flag, so it starts at the plain way. */
@@ -60,7 +61,8 @@ export class Listener {
     this.fails = 0;               // failures in a row at this way
     this.log = [];
     // (the on-device Zipformer only knows English: other languages keep the browser's recogniser)
-    this._localStt = WANT_LOCAL && /^en(-|$)/i.test(language) ? new LocalStt({
+    this._localStt = WANT_LOCAL && /^en(-|$)/i.test(language) ? new LocalSpeech({
+      base: ML, words: HOTWORDS, fixes: FIXES,
       onNote: msg => this.note(msg),
       onReady: () => this._activateLocal(),
       onPartial: text => {
@@ -102,7 +104,7 @@ export class Listener {
   }
 
   /** Update Reverie-specific hotwords (pet name, room items, etc.) boosted by Zipformer 20M. */
-  setHotwords(words) { this._localStt?.setHotwords(words); }
+  setHotwords(words) { this._localStt?.setWords([...HOTWORDS, ...(words || [])]); }
 
   /**
    * A phone whose speaker and mic sit side by side can't tell Reverie's voice from yours, so it stops listening while
@@ -116,7 +118,7 @@ export class Listener {
   /** Inform STT when Reverie is speaking: raises VAD echo guard on desktop, and pauses/hard-mutes on mobile speakerphone. */
   setBotSpeaking(on) {
     const b = !!on;
-    this._localStt?.setBotSpeaking(b, this.halfDuplex);
+    this._localStt?.talking(b, this.halfDuplex);
     if (b === this._botSpeaking) return;
     this._botSpeaking = b;
     if (!this.halfDuplex) return;

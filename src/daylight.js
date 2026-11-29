@@ -10,6 +10,7 @@
 // again only after the light has really changed (a few times a day, or once after a sky is asked for).
 import gs from '../engine/src/gamescroll.js';
 import { herePlace, skyHere } from './place.js';
+import { keysAt, dayPart, wmoWeather, lateness as latenessHour } from '../engine/src/kit/sky-keys.js';
 import { TIMES, TIME_NAMES, WEATHER_NAMES } from './sky-names.js';
 
 export { TIME_NAMES, WEATHER_NAMES };
@@ -32,17 +33,7 @@ const COLOURS = ['sun', 'hemi', 'ground', 'top', 'low'];
 const NUMBERS = ['sunI', 'up', 'hemiI', 'envI', 'glow', 'lamp', 'reach', 'globe', 'exposure', 'motes'];
 
 /** The weather as the room shows it: { cloud 0..1, rain 0..1, snow 0..1, fog 0..1, storm } from a WMO code (Open-Meteo). */
-export function skyOf(code, cloud = null) {
-  const c = code ?? 0, w = { cloud: 0, rain: 0, snow: 0, fog: 0, storm: false };
-  if (c === 1) w.cloud = .2; else if (c === 2) w.cloud = .45; else if (c === 3) w.cloud = .85;
-  else if (c === 45 || c === 48) { w.cloud = .7; w.fog = 1; }
-  else if (c >= 51 && c <= 57) { w.cloud = .8; w.rain = .35; }
-  else if ((c >= 61 && c <= 67) || (c >= 80 && c <= 82)) { w.cloud = .9; w.rain = c === 61 || c === 80 ? .6 : c === 65 || c === 82 ? 1 : .8; }
-  else if ((c >= 71 && c <= 77) || c === 85 || c === 86) { w.cloud = .85; w.snow = c === 71 || c === 85 ? .6 : 1; }
-  else if (c >= 95) { w.cloud = 1; w.rain = 1; w.storm = true; }
-  if (cloud != null && !w.rain && !w.snow && !w.fog) w.cloud = Math.max(w.cloud, cloud * .9);
-  return w;
-}
+export const skyOf = wmoWeather;
 const WEATHERS = {
   clear: skyOf(0), cloudy: skyOf(2), overcast: skyOf(3), fog: skyOf(45), drizzle: skyOf(51), rain: skyOf(63), storm: skyOf(95), snow: skyOf(73),
   aurora: { ...skyOf(0), aurora: 1 },
@@ -53,12 +44,7 @@ const WEATHERS = {
 /** How sleepy the hour is on the device's own clock, 0..1: 0 by day, rising from 9:30 pm to 1 by 11:30 pm, easing off 5 to 7 am. */
 export function lateness(d = new Date()) { return latenessAt(d.getHours() + d.getMinutes() / 60); }
 /** The same for an hour of the day (0..24). */
-export function latenessAt(h) {
-  if (h >= 21.5) return clamp((h - 21.5) / 2, 0, 1);
-  if (h < 5) return 1;
-  if (h < 7) return 1 - (h - 5) / 2;
-  return 0;
-}
+export const latenessAt = latenessHour;
 
 /**
  * Makes the day outside for the room in view v. light: from lightRoom (its sun, lamp, bounce and reflections);
@@ -256,12 +242,8 @@ export function makeDaylight({ v, light, outside, glass, side, globe, motes }) {
     }
     try { const m = gs.real.moon(at ? { lat: at.lat, lon: at.lon } : null, date); moon = { phase: m.phase, lit: m.lit, up: asked.time !== 'live' ? true : m.up !== false }; } catch { /* no moon: keep the last */ }
     // the keys either side of the sun's height, mixed
-    let i = 0; while (i < KEYS.length - 1 && h > KEYS[i + 1][0]) i++;
-    const [h0, a] = KEYS[i], [h1, b] = KEYS[Math.min(KEYS.length - 1, i + 1)], k = h1 === h0 ? 0 : clamp((h - h0) / (h1 - h0), 0, 1);
-    for (const c of COLOURS) goal[c].copy(C(a[c])).lerp(C(b[c]), k);
-    for (const n of NUMBERS) goal[n] = mix(a[n], b[n], k);
-    label = h <= -9 ? 'night' : h <= -2 ? (morning ? 'dawn' : 'evening') : h <= 3 ? (morning ? 'sunrise' : 'sunset') : h <= 12 ? (morning ? 'early morning' : 'golden hour') : 'day';
-    goal.night = clamp((-h - 2) / 8, 0, 1); goal.stars = clamp((-h - 4) / 6, 0, 1);
+    keysAt(KEYS, h, goal);   // (gs.sky keysAt: colours into goal's own THREE.Colors, numbers mixed)
+    const part = dayPart(h, morning); label = part.label; goal.night = part.night; goal.stars = part.stars;
     // moonlight: brighter with a fuller moon, and only while it is up
     if (goal.night > 0) goal.sunI *= mix(1, (moon.up ? .3 + .7 * moon.lit : .2), goal.night);
     // the weather: asked for, or where they are
