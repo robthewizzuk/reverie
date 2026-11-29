@@ -79,12 +79,11 @@ export function makeEvening({ world, radio, storytime, canTalk = () => false, sa
     const c = world.creature;
     if (what === 'story') {
       c?.mood?.('happy');
-      const theme = 'a calm, sleepy bedtime story';
-      const r = storytime?.bedtime ? storytime.bedtime({ theme }) : null;
+      const r = storytime?.bedtime ? storytime.bedtime() : null;   // (Claude picks what it is about)
       Promise.resolve(r).then(t => {
         const text = typeof t === 'string' ? t : t?.text;
         tell(text ? (/^\[/.test(text) ? text : `[evening] They tapped Bedtime story. ${text}`)
-          : '[evening] They tapped Bedtime story. Start a calm, gentle bedtime story now with the story tool (action start, time night): soft and slow, short sentences, no big surprises, winding down to a sleepy ending. Tell the opening in two or three cosy sentences.');
+          : '[evening] They tapped Bedtime story. Start a calm, gentle bedtime story now with the story tool (action start, calm true, time night): soft and slow, short sentences, no big surprises, winding down to a sleepy ending. Tell the opening in two or three cosy sentences.');
       });
     } else if (what === 'rain') {
       startRain(); c?.mood?.('happy');

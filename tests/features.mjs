@@ -115,8 +115,18 @@ const ok = (cond, msg) => { if (!cond) fail(msg); };
   ok(st.active.puppet === 'a tiny knight' && st.active.speaker === 'Sir Pip', 'tracks puppet and speaker');
   st.scene({ beat: 'crossed the starlight bridge' });
   ok(st.active.beats.length === 1, 'records story beats');
+  // each character keeps a voice of its own, different from the one before; one asked for wins
+  const pip = st.character({ character: 'Pip', look: 'a tiny dragon' }).who, bo = st.character({ character: 'Bo the bear' }).who;
+  ok(pip.voice.pitch !== bo.voice.pitch && st.active.speaker === 'Bo the bear', 'characters get their own voices');
+  ok(st.character({ character: 'pip' }).who === pip && !st.character({ character: 'Pip' }).fresh, 'a character found again by name');
+  ok(st.character({ character: 'Owl', voice: { pitch: .7 } }).who.voice.pitch === .7, 'a voice asked for is kept');
+  st.narrator(); ok(st.active.speaker === 'narrator', 'back to the narrator');
+  ok(st.choose(['Fly to the moon', 'Dig', 'Nap', 'Too many']).length === 3 && /waiting for them to pick/.test(st.line()), 'up to three choices');
+  ok(st.pick(1) === 'Dig' && !st.active.choices.length && st.active.beats.at(-1) === 'they chose: Dig', 'a picked choice is a beat');
+  ok(st.leave('pip') === 'Pip' && !st.active.cast.includes(pip), 'a character leaves');
   const ended = st.end();
   ok(ended.title === 'The Moon Dragon' && !st.active, 'ends storytime cleanly');
+  st.start({ calm: true }); ok(/calm bedtime story/.test(st.line()), 'a calm story says so'); st.end();
   console.log('storytime: ok');
 }
 

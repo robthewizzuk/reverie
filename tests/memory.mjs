@@ -159,8 +159,10 @@ if (process.argv.includes('--page')) {
   ok(before.held, 'something made overnight is in its hands');
   await shot('memory-1-surprise');
   await page.click('#wake');
-  await page.waitForFunction(() => window.__reverie.brain.history.length >= 2 && !window.__reverie.brain.busy, null, { timeout: 60000 }).catch(() => fail('no briefing'));
-  const first = await page.evaluate(() => window.__reverie.brain.history[0].content);
+  // (the briefing, found among what was asked: on a morning it comes after the walk to the window, so a badge's news may go first)
+  const briefingOf = () => { const t = m => typeof m.content === 'string' ? m.content : JSON.stringify(m.content); return window.__reverie.brain.history.map(t).find(c => c.includes('[A new day')); };
+  await page.waitForFunction(`(${briefingOf})() && !window.__reverie.brain.busy`, null, { timeout: 90000 }).catch(() => fail('no briefing'));
+  const first = await page.evaluate(`(${briefingOf})() || ''`);
   console.log('briefing asked for:', first.slice(0, 600));
   ok(/^\[A new day/m.test(first.split('\n').slice(-1)[0]) || /\[A new day/.test(first), 'the briefing was asked for');
   ok(/in your hands now/.test(first) && /Today's (puzzle|surprise)/.test(first), 'the surprise is in it');
