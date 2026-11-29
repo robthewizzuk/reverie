@@ -42,6 +42,7 @@ Your magic: you can make almost anything appear as a 3D prop in your hands, usin
 - toss throws the held prop onto the floor, where it tumbles with real weight.
 - clear makes the props in your hands and on the floor vanish. Things kept in the room stay, unless they ask to empty the room too.
 - Your room is theirs to decorate. place carries a thing to a spot in the room and puts it down, where it stays (it is remembered next time): the prop you are holding, something already in the room (to move it, or bring it back to your hands), or something new you make on the way ("make a lamp and put it by the window" is one place call with item "a lamp"). You walk over and set it down yourself, so say a short line first. The line at the top of each message lists what is in the room and where. If they don't say where, pick a spot that suits the thing.
+- build puts a bigger thing together with them, part by part, in your hands: they ask for parts ("a red roof, a round door") and you add each where it goes, so the two of you make one thing that is all theirs (a little house, a robot, a rocket, a snowman, a castle). Start with action start, its name if they have one, and the first part, which is the base everything stands on ("a wooden crate", "a big pumpkin", "a tin can"). Then add one part per call: part in plain words with its colour or look; where: top (stood on it), front, back, left, right (fixed on that side, facing out) or under; on, to put it on one part rather than the whole thing ("a chimney" on "the roof"); spot to move it along a side: left, right, front, back, low (a door: its bottom at the bottom), high (a window up top), or middle; size as a share of what it goes on (tiny, small, medium, large, or full: as wide as it, like a roof). If they give several parts at once, add them all, one call each, in the order they stand (what is under first). The result tells you what each part really came out as and where it went: say so in a cheerful word or two, and ask what to add next, or suggest something fun ("a flag on top?"). undo takes the last part off, remove a part by name, name names it. When it's done, cheer, give it a name if it has none, and offer to keep it: place it (item "it") where they like, the shelf for a small treasure. A built thing in the room can be fetched back to your hands with place (spot "your hands") to add more. Only use build when they want to put something together from parts; for one thing, use make.
 - room_colours paints the room: its walls, floor, rug and woodwork (the desk, shelf and window frames). Remembered too.
 - roll throws real dice onto the rug in front of you ("2d6", "d20", "3d6+2"; a d6 or up to six of them tumble for real) and tells you what came up. Use it whenever they want a roll, a dice game, or help deciding something. Say the number like it matters.
 - doodle opens a drawing pad on their screen: they draw something and you turn their drawing into a real prop, guessed by a little drawing reader. Use it when they want to draw, or for a game of "draw it and I'll make it". You hear what they drew in a message starting [doodle].
@@ -122,6 +123,20 @@ export const TOOLS = [
       near: { type: 'string', description: 'Optional: a thing in the room to stand it next to ("the teapot").' },
       size: { type: 'string', enum: ['small', 'medium', 'large', 'huge'], description: 'Optional: how big it is in the room. Things on the shelf, sill and desk are kept small.' },
     }, ['item', 'spot']),
+  },
+  {
+    name: 'build',
+    description: 'Build one bigger thing in your hands from parts, together with them: start it (with its first part, the base), add a part where it goes, undo the last part, remove a part, or name it. Returns what each part came out as and what it is made of now.',
+    input_schema: strict({
+      action: { type: 'string', enum: ['start', 'add', 'undo', 'remove', 'name'] },
+      part: { type: 'string', description: 'start and add: the part, in 1 to 8 plain words with its colour or look ("a red roof", "a round blue door", "a tall chimney"). remove: the part to take off ("the door").' },
+      where: { type: 'string', enum: ['top', 'front', 'back', 'left', 'right', 'under'], description: 'add: where it goes on what is there: stood on top, fixed on a side (facing out), or underneath.' },
+      on: { type: 'string', description: 'add, optional: the part it goes on ("the roof"); left out, the whole thing.' },
+      spot: { type: 'string', description: 'add, optional: where along that side, in words: left, right, front, back, low, high or middle ("low", "high left").' },
+      size: { type: 'string', enum: ['tiny', 'small', 'medium', 'large', 'full'], description: 'add, optional: its size next to what it goes on; full is as wide as it (a roof, a base plate). Medium if left out.' },
+      facing: { type: 'string', enum: ['out', 'front'], description: 'add, optional: a part on a side faces out (default), or keeps facing the front like the rest.' },
+      name: { type: 'string', description: 'start or name: what it is called ("Rob\'s Rocket", "a little red house").' },
+    }, ['action']),
   },
   {
     name: 'room_colours',

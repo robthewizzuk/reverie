@@ -17,6 +17,7 @@ import { makePet } from './pet.js';
 import { makeFloaties } from './floaties.js';
 import { breakApart, makeShows } from './fun.js';
 import { makeMotion, flexFor } from './motion.js';
+import { MAX_PARTS, rebuild, startWith, addTo, findPart, whereSaid, partsLine } from './build.js';
 import { DESK, SHELF, SILL, LEDGE, FIXTURES, onBoard, SPOTS, SPOT_NAMES, spotOf, roomColours, roomItems, tidyRoomColours, keepRoomColours, keepItem, forgetItem, forgetAll, freePlace, findItem, roomLine, inRoom, MAX_ITEMS } from './room.js';
 import { plasterMaps, weaveMaps, brushedBrassMaps, ceramicBump } from './photoreal-mats.js';
 import { makeFloorMirror } from './floor-mirror.js';
@@ -27,6 +28,7 @@ const STAGE = [[-.4, .4], [.4, .4], [-.62, .15], [.62, .15], [-.72, -.28, true],
 const STORY_SEAT = { pos: [0, 1.02, 2.6], look: [0, .36, 0] };
 const RUG_TOP = .04;
 const HOLD_SIZE = .4;            // metres: the longest side of a prop in its hands
+const BUILD_SIZE = .46;          // metres: the longest side of a thing being built in its hands (a little bigger, to see its parts)
 const SIZE_WORDS = [[/\b(giant|huge|enormous)\b/, 1.8], [/\b(bigger|big|large)\b/, 1.4], [/\b(smaller|small|little)\b/, .7], [/\b(tiny|teeny)\b/, .5]];
 const article = w => w.replace(/^(a|an|the|some)\s+/i, '');
 const clamp = (x, a, b) => Math.max(a, Math.min(b, x));
@@ -457,12 +459,15 @@ export function makeWorld() {
     e.body = world.box(null, Math.max(.04, s.x * k), Math.max(.04, s.y * k), Math.max(.04, s.z * k), { moving: true, at: { x: e.x, y: e.pivot.position.y, z: e.z } });
     e.body.place(e.x, e.pivot.position.y, e.z, e.pivot.quaternion);
   }
+  // a kept thing again from what was saved: a thing built from parts from its parts, else from its words and seed
+  function makeOne(words, s) { return gs.models.generate.make(words, { seed: s }); }
+  function thingOf(i) { return (Array.isArray(i.parts) && i.parts.length ? rebuild(i.parts, makeOne) : makeOne(i.words, i.seed)); }
   async function restoreRoom() {
     let n = 0;
     for (const raw of roomItems()) {
       let i = raw;
       let thing = null;
-      try { thing = await gs.models.generate.make(i.words, { seed: i.seed }); } catch { /* the generator could not: leave it out this time */ }
+      try { thing = await thingOf(i); } catch { /* the generator could not: leave it out this time */ }
       if (!thing) continue;
       let desc = i.desc, short = i.short, dirty = false;
       if (!desc) {
@@ -524,6 +529,94 @@ export function makeWorld() {
   function toWorld(o) { o.getWorldPosition(at); const q = o.getWorldQuaternion(new THREE.Quaternion()); v.scene.add(o); o.position.copy(at); o.quaternion.copy(q); }
   async function goHome() { await walkTo(0, 0); creature.walk(0, null); }
 
+
+  // ---- building together (build.js): a bigger thing put together in its hands from parts asked for one at a time
+  let building = null;   // { name } between "let's build a castle" and its first part
+  const pops = [];       // new parts growing in: [{ node, u }]
+  const isBuilt = e => Array.isArray(e?.parts);
+  // the thing being built, held again in a new pivot at its new size (its group is laid out at its own origin)
+  function holdBuilt(group, parts, name) {
+    if (held) { motion.stop(held); held.pivot.removeFromParent(); }
+    group.removeFromParent(); group.position.set(0, 0, 0); group.rotation.set(0, 0, 0); group.scale.setScalar(1);
+    const short = name || parts[0].short || parts[0].words;
+    const entry = { words: short, seed: parts[0].seed, sizeK: 1, density: densityOf(group), short, desc: `built from ${parts.length} parts: ${partsLine(parts)}.`, parts, pivot: pivotFor(group, BUILD_SIZE), body: null };
+    hold(entry); return entry;
+  }
+  const groupOf = e => e.pivot.userData.thing;
+  async function partFor(words) {
+    const s = ++seed;
+    let thing = null;
+    try { thing = await makeOne(words, s); } catch (e) { return { error: `It could not make "${words}" (${String(e?.message || e).slice(0, 80)}).` }; }
+    if (!thing) return { error: `Nothing came out for "${words}".` };
+    let read = null; try { read = gs.models.generate.understood(words); } catch { /* still loading */ }
+    const d = describe(thing, words, { read });
+    return { thing, rec: { words, seed: s, short: d.short }, said: d.text.replace(/\.$/, '') };
+  }
+  function popIn(node) { node.userData.k = node.scale.clone(); node.scale.setScalar(.01); pops.push({ node, u: 0 }); poof(node, '#ffe2b0'); gs.sound.sounds.pop(); }
+
+  async function buildIt(input = {}) {
+    if (game) return { text: 'Not done: a game is on the table. Put the game away first.', error: true };
+    const action = input.action || 'add', name = String(input.name || '').trim().slice(0, 60);
+    let mine = isBuilt(held) ? held : null;
+    if (action === 'start') {
+      if (held) release(held, 'aside');
+      mine = null;   // (a thing being built is put down too: this one starts fresh)
+      building = { name: name || 'our creation' };
+      if (!input.part) { creature.gesture('nod'); return `Ready to build ${building.name}. Nothing is made yet: add the first part, which is the base everything else goes on.`; }
+    }
+    if (action === 'start' || action === 'add') {
+      const words = String(input.part || '').trim().slice(0, 80);
+      if (!words) return { text: 'Not done: say what part to add, in a few plain words.', error: true };
+      const base = mine || action === 'start' ? null : held;   // (a plain prop it is holding becomes the base: "add a hat to the teapot")
+      if (mine && mine.parts.length >= MAX_PARTS) return { text: `Not done: it already has ${MAX_PARTS} parts, the most one thing can have. Take a part off first, or put it in the room and start another.`, error: true };
+      creature.gesture('tada');
+      const made = await partFor(words);
+      if (made.error) { gs.sound.sounds.deny(); return { text: made.error, error: true }; }
+      if (!mine && !base) {   // (the first part: the base)
+        const group = new THREE.Group(), parts = [startWith(group, made.thing, made.rec)];
+        const e = holdBuilt(group, parts, building?.name || name || null); building = null;
+        motion.appear(e); poof(e.pivot); gs.sound.sounds.pop();
+        return `Started building ${e.short} with ${made.said} as the base, in your hands. Add more parts to it.`;
+      }
+      let parts, group;
+      if (mine) { parts = mine.parts.slice(); group = groupOf(mine); }
+      else {   // the prop in its hands as the base: made again from its words and seed, at the creation's own size
+        const again = await makeOne(base.words, base.seed).catch(() => null);
+        if (!again) return { text: `Not done: ${base.short || base.words} could not be made again as a base.`, error: true };
+        group = new THREE.Group(); parts = [startWith(group, again, { words: base.words, seed: base.seed, short: base.short })];
+      }
+      const on = input.on ? findPart(input.on, parts) : -1;
+      if (input.on && on < 0) return { text: `Not done: no part is called "${input.on}". Parts: ${partsLine(parts)}.`, error: true };
+      const rec = addTo(group, made.thing, made.rec, { where: input.where, on, spot: input.spot, size: input.size, facing: input.facing });
+      parts.push(rec);
+      const e = holdBuilt(group, parts, name || (mine && mine.short !== mine.parts[0].short ? mine.short : null) || building?.name || null);
+      building = null;
+      popIn(made.thing.parent);
+      return `Added ${made.said}, ${whereSaid(rec, parts)}. It is now ${e.short}, built from ${parts.length} parts: ${partsLine(parts)}.${parts.length === 2 ? ' Name it with build action name, and keep it in the room with place.' : ''}`;
+    }
+    if (!mine) return { text: 'Not done: nothing being built is in your hands. Start with build action start, or fetch a built thing back from the room with place (spot "your hands").', error: true };
+    const parts = mine.parts.slice(), group = groupOf(mine);
+    if (action === 'name') {
+      if (!name) return { text: 'Not done: give it a name.', error: true };
+      holdBuilt(group, parts, name); creature.gesture('nod');
+      return `It is called ${name} now.`;
+    }
+    if (action === 'undo' || action === 'remove') {
+      const i = action === 'undo' ? parts.length - 1 : findPart(input.part, parts);
+      if (i < 0) return { text: `Not done: no part is called "${input.part}". Parts: ${partsLine(parts)}.`, error: true };
+      if (i === 0) return { text: 'Not done: that is the base everything else stands on. Start again with build action start instead.', error: true };
+      const gone = parts[i], node = group.children.find(n => n.userData.part === i);
+      if (node) { poof(node, '#9fd8ff'); node.removeFromParent(); }
+      // (later parts keep their places; their numbers close up, so "on" still points at the same part)
+      parts.splice(i, 1);
+      for (const n of group.children) if (n.userData.part > i) n.userData.part--;
+      parts.forEach(p => { if (p.on === i) delete p.on; else if (p.on > i) p.on--; });
+      holdBuilt(group, parts, mine.short); gs.sound.sounds.pop();
+      return `Took off ${gone.short || gone.words}. ${mine.short} is now ${parts.length} part${parts.length > 1 ? 's' : ''}: ${partsLine(parts)}.`;
+    }
+    return { text: `Not done: no build action called "${action}".`, error: true };
+  }
+
   async function placeIt(input = {}) {
     if (game) return { text: 'Not done: a game is on the table. Put the game away first.', error: true };
     const want = String(input.spot || '').toLowerCase().trim(), words = String(input.item || '').trim();
@@ -546,7 +639,7 @@ export function makeWorld() {
 
     // a thing in the room: walk over, pick it up
     if (from === 'room') {
-      if (away) { pushUndo({ kind: 'removed', item: { id: entry.id, words: entry.words, seed: entry.seed, sizeK: entry.sizeK, density: entry.density, size: entry.size, spot: entry.spot, x: entry.x, y: entry.y, z: entry.z, ry: entry.ry, r: entry.r, short: entry.short, desc: entry.desc } }); vanish(entry); placed = placed.filter(e => e !== entry); forgetItem(entry.id); return `Took ${name} out of the room.`; }
+      if (away) { pushUndo({ kind: 'removed', item: { id: entry.id, words: entry.words, seed: entry.seed, sizeK: entry.sizeK, density: entry.density, size: entry.size, spot: entry.spot, x: entry.x, y: entry.y, z: entry.z, ry: entry.ry, r: entry.r, short: entry.short, desc: entry.desc, ...(entry.parts ? { parts: entry.parts } : {}) } }); vanish(entry); placed = placed.filter(e => e !== entry); forgetItem(entry.id); return `Took ${name} out of the room.`; }
       if (held) release(held, false);
       const [sx, sz] = standFor(entry.x, entry.z, entry.r || .15);
       await walkTo(sx, sz); await pause(.15, Math.atan2(entry.x - sx, entry.z - sz));
@@ -557,7 +650,7 @@ export function makeWorld() {
       const hp = creature.hold.localToWorld(new THREE.Vector3(0, entry.pivot.userData.size.y * .3, 0));
       await glide(entry.pivot, hp, .4, Math.min(entry.pivot.scale.x, 1));
       creature.reach(null);
-      const e2 = { words: entry.words, seed: entry.seed, sizeK: entry.sizeK, density: entry.density ?? 300, short: entry.short, desc: entry.desc, pivot: entry.pivot, body: null };
+      const e2 = { words: entry.words, seed: entry.seed, sizeK: entry.sizeK, density: entry.density ?? 300, short: entry.short, desc: entry.desc, ...(entry.parts ? { parts: entry.parts } : {}), pivot: entry.pivot, body: null };
       e2.pivot.scale.setScalar(1); hold(e2); entry = e2;
       if (toHands) { await goHome(); return `Fetched ${name} back into your hands.`; }
     } else if (away) { held = null; creature.holding = false; vanish(entry); return `Made ${name} vanish.`; }
@@ -582,7 +675,7 @@ export function makeWorld() {
     await glide(pivot, goal, .45, k, e => pivot.quaternion.slerpQuaternions(q0, q1, e));   // (turned upright as it goes)
     pivot.quaternion.copy(q1);
     creature.reach(null); gs.sound.sounds.pop(); fx.sparks({ x: p.x, y: p.y + .02, z: p.z }, { color: '#ffe2b0', count: 14, power: .4, light: false });
-    const item = { id: entry.id || newId(), words: entry.words, seed: entry.seed, sizeK: entry.sizeK, density: entry.density, size, spot, x: +p.x.toFixed(3), y: +p.y.toFixed(3), z: +p.z.toFixed(3), ry: +ry.toFixed(3), r: +r.toFixed(3), short: entry.short, desc: entry.desc };
+    const item = { id: entry.id || newId(), words: entry.words, seed: entry.seed, sizeK: entry.sizeK, density: entry.density, size, spot, x: +p.x.toFixed(3), y: +p.y.toFixed(3), z: +p.z.toFixed(3), ry: +ry.toFixed(3), r: +r.toFixed(3), short: entry.short, desc: entry.desc, ...(entry.parts ? { parts: entry.parts } : {}) };
     const e = { ...item, pivot, body: null }; settle(e); placed.push(e); keepItem(item);
     pushUndo({ kind: 'placed', id: item.id });
     motion.land(e); motion.life(e, { still: true }); if (near) motion.wobble(near, motion.FEEL.bump);   // (it squashes down onto the spot, and its neighbour rocks)
@@ -677,6 +770,11 @@ export function makeWorld() {
         if (!e.brushed && d < r && acts.length) { e.brushed = true; motion.wobble(e, motion.FEEL.bump); } else if (d > r + .15) e.brushed = false;
       }
       motion.update(dt, every);
+      for (let i = pops.length - 1; i >= 0; i--) {   // (a new part grows in with a little overshoot)
+        const p = pops[i]; p.u = Math.min(1, p.u + dt / .4);
+        p.node.scale.copy(p.node.userData.k).multiplyScalar(Math.max(.01, 1 - (1 - p.u) ** 3 + Math.sin(p.u * Math.PI) * .18));
+        if (p.u >= 1) { p.node.scale.copy(p.node.userData.k); pops.splice(i, 1); }
+      }
       if (held) { held.pivot.rotation.y += dt * .5; held.pivot.position.y = held.pivot.userData.size.y * .3 + Math.sin(t * 2.4) * .01; }
       // Only step Rapier WASM physics when dynamic bodies (loose props, dice, rubble) or walking body are active
       if (loose.length || (rubble?.count || 0) > 0 || dice?.active || acts.length) world.step(dt);
@@ -783,6 +881,7 @@ export function makeWorld() {
     },
     async change(words) {
       if (!held) return 'Nothing is being held, so nothing changed. Make something first.';
+      if (isBuilt(held)) return { text: `Not changed: ${held.short} was built from parts. Change it with build: undo or remove a part, or add one.`, error: true };
       const ch = String(words || '').trim().replace(/^make it\s+/i, '').slice(0, 60);
       const base = article(held.words);
       const prompt = /^(made of|with|without|no|covered in)\b/i.test(ch) ? `a ${base} ${ch}` : `a ${ch} ${base}`;
@@ -850,6 +949,10 @@ export function makeWorld() {
     get seat() { return seat; }, set seat(s) { seat = s || null; },
     /** Puts something in the room ({ item, spot, near, size }), carrying it there itself. Resolves a sentence. */
     place(input) { const job = carrying.then(() => placeIt(input)); carrying = job.catch(() => {}); return job; },
+    /** Builds a bigger thing in its hands from parts ({ action, part, where, on, spot, size, facing, name }: build.js). Resolves a sentence. */
+    build(input) { const job = carrying.then(() => buildIt(input)); carrying = job.catch(() => {}); return job; },
+    /** What is being built now: { name, parts } or null. */
+    get building() { return isBuilt(held) ? { name: held.short, parts: held.parts.map(p => ({ ...p })) } : building ? { name: building.name, parts: [] } : null; },
     /** The colours of the room's walls, floor, rug and woodwork ({ walls, floor, rug, wood, reset }), kept for next time. */
     async recolourRoom(input) {
       const prev = roomColours();
@@ -892,7 +995,7 @@ export function makeWorld() {
       if (u.kind === 'removed' && u.item) {
         const i = u.item;
         let thing = null;
-        try { thing = await gs.models.generate.make(i.words, { seed: i.seed }); } catch {}
+        try { thing = await thingOf(i); } catch {}
         if (!thing) return 'Could not restore that item.';
         const pivot = pivotFor(thing, i.size), e = { ...i, pivot, body: null };
         pivot.position.set(i.x, i.y + pivot.userData.size.y / 2, i.z); pivot.rotation.set(0, i.ry || 0, 0);
