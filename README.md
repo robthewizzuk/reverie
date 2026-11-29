@@ -154,21 +154,20 @@ node tests/fluid.mjs          # turn-taking with a stand-in recogniser: answered
 npm run latency               # with your key: time to the first words from Claude, cold cache, warm cache and without thinking (a few pennies)
 node tests/perf.mjs --gpu --tier 2 --idle   # CPU time a frame, draw calls and triangles (the GPU here is software)
 node tests/perf.mjs --gpu --klass top --phone --idle "http://localhost:5179/?direct"   # as a top phone: the 3D's size and the chip's time by part of the frame
-node tests/quality.mjs        # the pixels by device and the 60 or 30 rule (no browser)
+node tests/quality.mjs        # the pixels by device and the frame rate (no browser)
 node tests/look.mjs --seats front,top       # pictures of the light from the usual seat and from above, in tests/out/
 ```
 
 The light is `src/light.js`: a low sun through the window in the left wall, the bench lamp, the core's glow, bounce
-light and the room's own reflections, with an indoor mood set by hand. The page draws at the engine's frame rate for a
-Next Gen game (60 on a phone or a browser, not every refresh of a 120 Hz screen) and tells its speed kit what is
-playing, so the quality it settles on is remembered between visits.
+light and the room's own reflections, with an indoor mood set by hand. The page draws a steady 30 frames a second on
+every device and tells the engine's speed kit what is playing, so the quality it settles on is remembered between
+visits.
 
 How hard it drives the graphics chip is `src/quality.js`. A computer in a browser is sorted by its own chip (the engine
 alone sorts it as a phone, and a Mac as a mid-range one) and draws the 3D at the window's own pixels; a phone or tablet
-draws it at 2 million and lets SGSR 2 make the rest. It runs at 60 frames a second while the engine holds that at the
-full picture: where the engine has to shrink the picture to hold 60, Reverie goes back to a steady 30 at full size and
-keeps that for a day. While it rests (before the first tap, or dozing after a minute and a half alone) it is drawn 30
-times a second, which halves the work for a phone left open. Open the page with `?debug` for a line of what a real
+draws it at 2 million and lets SGSR 2 make the rest. It runs at 30 frames a second everywhere: smooth enough for a
+creature that breathes and waves, and half the chip's work and heat of 60, so the engine can keep the full picture
+where 60 would make it step down. Open the page with `?debug` for a line of what a real
 device is doing: frames drawn, the chip's own time a frame, the 3D's size and the final picture's, the tier, the class.
 
 ## Known gaps
