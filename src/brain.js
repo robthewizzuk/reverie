@@ -75,6 +75,8 @@ export function makeSpeaker(creature, onCaption) {
   let queue = [], busy = false, epoch = 0, buf = '', idle = Promise.resolve(), endIdle = () => {};
   // what it said lately, as words, so the mic can tell its own voice from yours (said: { words, until })
   let said = [];
+  // the line being said now and its voice, to tell how far into it the voice got when it was stopped
+  let cur = null;
   const wait = ms => new Promise(r => setTimeout(r, ms));
   const nextLine = () => queue.find(x => typeof x === 'string');
   async function run(my) {
@@ -87,10 +89,12 @@ export function makeSpeaker(creature, onCaption) {
       said.push({ words: new Set(wordsOf(line)), until: Infinity }); if (said.length > 6) said.shift();
       const t0 = performance.now(); roomEcho();
       const next = nextLine(); if (next) gs.sound.prepare(next, sayOptions()).catch(() => {});
-      const ok = await creature.say(line, sayOptions(), show).catch(() => false);
+      const p = creature.say(line, sayOptions(), show); cur = { line, p, t0 };
+      const ok = await Promise.resolve(p).catch(() => false);
       show();   // (no voice here: the bubble alone, for as long as it takes to read)
       // no voice here (a browser that can't speak): give the line the time it takes to read
       if (!ok && my === epoch) await wait(Math.max(0, line.split(' ').length * 330 - (performance.now() - t0)));
+      if (cur?.p === p) cur = null;
       said.at(-1).until = performance.now();
     }
     if (my === epoch) { busy = false; creature.state.speaking = false; endIdle(); }
@@ -104,13 +108,27 @@ export function makeSpeaker(creature, onCaption) {
     }
     if (added && !busy) { idle = new Promise(r => { endIdle = r; }); run(epoch); }
   }
-  const words = () => [...queue.filter(x => typeof x === 'string'), buf].join(' ').trim();
+  /** How far the voice got into the line being said now: [said, still to say], cut at a word. */
+  function split() {
+    if (!cur) return ['', ''];
+    const { line } = cur, h = cur.p?.heard?.();
+    // (the voice's own place in the text where it plays the sound; else a guess from the time, about three words a second)
+    let at = h ? (h.heard ? h.at : 0) : line.length * Math.min(1, (performance.now() - cur.t0) / (line.split(' ').length * 330));
+    at = Math.max(0, Math.min(line.length, Math.round(at)));
+    if (at >= line.length - 1) return [line, ''];
+    const sp = line.lastIndexOf(' ', at);   // (back to the start of the word it was in the middle of)
+    const i = sp < 0 ? 0 : sp;
+    return [line.slice(0, i).trim(), line.slice(i).trim()];
+  }
+  const words = () => [split()[1], ...queue.filter(x => typeof x === 'string'), buf].join(' ').trim();
   return {
     /** Text as it streams in: each whole sentence goes to the voice straight away. */
     feed(text) { buf += text; buf = cut(buf, push, () => !busy && !queue.length); },
     flush() { if (buf.trim()) push(buf); buf = ''; },
-    /** Everything said so far in this reply that is still to come, for "you were interrupted". */
+    /** Everything in this reply that is still to come (the rest of the line being said too), for "you were interrupted". */
     get pending() { return words(); },
+    /** What of the line being said now has been heard so far (to tell Claude where it was cut off). */
+    get midway() { return split()[0]; },
     get talking() { return busy; },
     /** The words in `text` that are not its own voice coming back through the mic: everything while it is quiet, and
      * only the words it has not just said while it talks or has just stopped (an echo reaches the mic late). */
@@ -123,8 +141,17 @@ export function makeSpeaker(creature, onCaption) {
     },
     /** Resolves when it has said everything queued. */
     done: () => busy ? idle : Promise.resolve(),
-    stop() { for (const x of said) if (x.until === Infinity) x.until = performance.now(); epoch++; queue = []; buf = ''; busy = false; creature.state.speaking = false; gs.sound.stopTalking(); creature.face.hush(); endIdle(); },
+    stop() { cur = null; for (const x of said) if (x.until === Infinity) x.until = performance.now(); epoch++; queue = []; buf = ''; busy = false; creature.state.speaking = false; gs.sound.stopTalking(); creature.face.hush(); endIdle(); },
   };
+}
+
+/** The note on what they said next, when they talked over it: so it carries on from where they stopped it, not from
+ * where its reply would have ended (and doesn't say it all again). */
+export function cutNote(cut) {
+  if (!cut?.left) return '';
+  const tail = cut.said ? cut.said.split(' ').slice(-12).join(' ') : '';
+  return tail ? ` (They talked over you: you got as far as "…${tail}" and never said: "${cut.left.slice(0, 200)}". Don't say it again unless they want it.)`
+    : ` (They talked over you before you said: "${cut.left.slice(0, 200)}". Don't say it all again unless they want it.)`;
 }
 
 /** Reads a text/event-stream response, calling onEvent for each `data:` object. */
@@ -219,7 +246,9 @@ export function makeBrain({ world, onCaption = () => {}, onStatus = () => {}, on
   // (ask: what they said for the turn now running, so the rest of it can join it; spoke: its voice has started)
   let ask = null, times = null;   // (times: the turn now running's, for onTiming)
   const creature = world.creature, speaker = makeSpeaker(creature, line => { if (ask && ask.my === turn) ask.spoke = true; if (times && times.voice == null) { times.voice = performance.now(); if (times.end) onTiming(times); } onCaption(line); });
-  let history = [], turn = 0, ctl = null, cut = '', deepNow = false;
+  let history = [], turn = 0, ctl = null, cut = null, deepNow = false;
+  // where it was when they talked over it: what of its line they heard, and what it never got to say
+  const cutOff = () => { const left = speaker.pending; return left ? { said: speaker.midway, left } : null; };
   // a game's news (games/index.js): quiet news waits for the next thing said; loud news gets a reaction when it's free
   let news = [], loudAt = 0, turnCtx = '', newsImage = null;
   // its diary (memory.js), read once when the chat starts and kept as it was, so the start of the conversation never
@@ -328,7 +357,8 @@ export function makeBrain({ world, onCaption = () => {}, onStatus = () => {}, on
       console.info(`[reverie] ${o.more ? 'heard the rest' : 'joined on'}: "${prev.said}" + "${text}"`);
       if (!o.more) text = prev.said + ' ' + text;
       history.length = prev.at;
-      news = prev.news.concat(news); newsImage ||= prev.newsImage; cut = prev.cut || cut;
+      news = prev.news.concat(news); newsImage ||= prev.newsImage;
+      cut = prev.cut;   // (where it was cut before that turn: the reply now taken back was never really its turn)
       if (ctl) { ctl.abort(); ctl = null; }
       speaker.stop();
     }
@@ -358,8 +388,9 @@ export function makeBrain({ world, onCaption = () => {}, onStatus = () => {}, on
     // talking over it: it stops, and is told what it didn't get to say
     if (ctl) { ctl.abort(); ctl = null; }
     // (o.keep: its own line goes on first, as with the daily briefing after its hello)
-    if (speaker.talking && !o.keep) { console.info('[reverie] stopped talking for a new turn: ' + text.slice(0, 80)); cut = speaker.pending || cut; speaker.stop(); }
-    const note = cut ? ` (You were interrupted before saying: "${cut.slice(0, 200)}")` : ''; cut = '';
+    if (speaker.talking && !o.keep) { console.info('[reverie] stopped talking for a new turn: ' + text.slice(0, 80)); cut = cutOff() || cut; speaker.stop(); }
+    if (ask) ask.cut = cut;   // (kept with the turn: if it is taken back and asked again whole, the same note goes with it)
+    const note = cutNote(cut); cut = null;
     // (where and when they are rides at the top of what they said: added, never changed later)
     const words = contextLine(world.scene?.()) + '\n' + text + note;
     // (a photo they showed, from show.js: a small JPEG, before the words about it)
@@ -425,7 +456,7 @@ export function makeBrain({ world, onCaption = () => {}, onStatus = () => {}, on
       if (speaker.talking || ctl) console.info('[reverie] stopped: ' + (why || 'interrupted'));
       // (o.rest: they are still saying the thing this turn answers: it stops, and the rest of it takes the turn back)
       if (o.rest && ask && ask.my === turn) { if (ctl) { ctl.abort(); ctl = null; } speaker.stop(); ask.spoke = false; creature.state.thinking = false; creature.state.listening = true; turn++; ask.my = turn; return; }
-      turn++; if (ctl) { ctl.abort(); ctl = null; } if (speaker.talking) cut = speaker.pending || cut; speaker.stop(); creature.state.thinking = false; creature.state.listening = true;
+      turn++; if (ctl) { ctl.abort(); ctl = null; } if (speaker.talking) cut = cutOff() || cut; speaker.stop(); creature.state.thinking = false; creature.state.listening = true;
     },
     get history() { return history; },
     get speaking() { return speaker.talking; },

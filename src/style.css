@@ -292,3 +292,5 @@ html, body { margin: 0; height: 100%; background: var(--bg); color: var(--ink); 
   box-shadow: inset 0 -2px 0 var(--pad, #ff8a5b); color: #fff; font: 700 12px/1 system-ui, sans-serif; cursor: pointer; transition: transform .08s; }
 #jam .pads button:active { transform: scale(.94); background: var(--pad, #ff8a5b); color: #1b1122; }
 @media (max-width: 420px) { #jam .pads { grid-template-columns: repeat(3, 1fr); } }
+/* conversation mode (conversation.js): while Reverie talks or thinks it still listens, so the mic stays lit, calmer */
+#bar #mic.on[data-turn="speaking"], #bar #mic.on[data-turn="thinking"] { animation-duration: 2.4s; }

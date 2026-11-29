@@ -10,8 +10,9 @@ import { makeWorld } from './world.js';
 import { makeLook } from './look.js';
 import { makeBrain } from './brain.js';
 import { makeBody } from './body.js';
-import { Listener, sameWords } from './listen.js';
-import { isBargeIn, isPureHush, settleDelay } from './turn-taking.js';
+import { Listener } from './listen.js';
+import { isPureHush } from './turn-taking.js';
+import { makeConversation } from './conversation.js';
 import { gameResultOf } from './game-results.js';
 import { askPlace, placeAt, weather, contextLine } from './place.js';
 import { makePad, madeFrom } from './doodle.js';
@@ -59,7 +60,7 @@ const gamebar = $('#gamebar'), gameText = $('#gamebar span'), gameButtons = $('#
 const draw = $('#draw'), book = $('#book'), look = $('#look'), recentre = $('#recentre'), helperList = $('#helpers');
 const debug = new URLSearchParams(location.search).has('debug');
 
-let W = 0, H = 0, world, brain, body, voice, pad, diary, mood, show, shaker, music, helpers, wisps, google, timers, shop, trophies, garden, watch, karaoke, aquarium, capsules, storytime, evening, jam, radio, themes, focus, clock, guide, last = 0, awake = false, captionT = 0, nextAt = 0;
+let W = 0, H = 0, world, brain, body, voice, talk, pad, diary, mood, show, shaker, music, helpers, wisps, google, timers, shop, trophies, garden, watch, karaoke, aquarium, capsules, storytime, evening, jam, radio, themes, focus, clock, guide, last = 0, awake = false, captionT = 0, nextAt = 0;
 // its diary, kept in this browser (memory.js), and today's surprise (daily.js): { surprise, holding, funDay }
 const memory = makeMemory();
 // the morning hello (morning.js): a wave at the window light, then the briefing, with a Skip chip
@@ -151,7 +152,7 @@ function setStatus(s) {
   status.textContent = s === 'thinking' || s === 'thinking harder' ? '' : s.startsWith('error') ? 'Something went wrong: ' + s.slice(7) : s;
   status.classList.toggle('error', s.startsWith('error'));
 }
-function say(line) { memory.said('me', line); caption.textContent = line; caption.hidden = false; captionT = 4 + line.length * .06; }
+function say(line) { talk?.said(line); memory.said('me', line); caption.textContent = line; caption.hidden = false; captionT = 4 + line.length * .06; }
 function showTiming(t) {
   const ms = x => x == null ? '–' : Math.round(x - t.start) + ' ms';
   // (from about when their last word was heard: the recogniser's wait, the reply's first words, then its voice)
@@ -160,15 +161,7 @@ function showTiming(t) {
   if (debug) timing.textContent = line;
 }
 
-// Acoustic ducking while the user starts speaking over Reverie (Web Audio VAD from listen.js)
-let vadSpeakMs = 0, ducked = false, wasHearing = false, lastVad = '', wasDragging = false;
-function setVoiceDuck(on) {
-  if (on === ducked) return;
-  ducked = on;
-  mic.classList.toggle('ducking', on);
-  try { gs.sound.mixer?.volume?.('voice', on ? .32 : 1, .08); } catch { /* ok */ }
-}
-
+let wasDragging = false;
 function frame(now) {
   requestAnimationFrame(frame);
   // frames on a steady beat at the engine's rate for it (30): a refresh between two frames draws nothing (on a 90 Hz
@@ -179,68 +172,7 @@ function frame(now) {
   nextAt = now - nextAt > step ? now + step : nextAt + step;
   const dt = Math.min(.05, (now - (last || now)) / 1000); last = now;
   try {
-    if (voice?.listening || voice?.want) {
-      voice.setBotSpeaking?.(!!brain?.speaking);
-      // Web Audio VAD: duck Reverie's voice the moment the user's mic energy spikes so speech recognition hears them cleanly
-      const lvl = voice.voiceLevel || 0, hearing = !!voice.speakingNow;
-      if (hearing !== wasHearing) { wasHearing = hearing; mic.classList.toggle('hearing', hearing); }
-      const vadStr = Math.min(1, lvl * 6).toFixed(2);
-      if (vadStr !== lastVad) { lastVad = vadStr; mic.style.setProperty('--vad', vadStr); }
-      if (brain?.speaking && hearing) {
-        vadSpeakMs += dt * 1000;
-        setVoiceDuck(true);
-      } else {
-        vadSpeakMs = Math.max(0, vadSpeakMs - dt * 2000);
-        if (vadSpeakMs === 0) setVoiceDuck(false);
-      }
-      // the mic hears its voice too: only words it has not just said (or is about to say) count as yours
-      // (and while a video plays, it hears the video: that is neither you nor its voice: watch.js)
-      const heard = voice.text.trim(), film = !!heard && watch.isVideo(heard), h = heard && !film ? brain.yours(heard) : null, mine = h ? h.yours.length : 0;
-      world.creature.state.listening = mine > 0 || (vadSpeakMs > 80 && !brain?.speaking);
-      if (mine && input.placeholder !== heard) input.placeholder = heard;
-      // still going after a pause it took as the end: it stops and waits for the rest (asked again whole, not cut short)
-      const early = voice.early, rest = early && heard.startsWith(early + ' ') ? brain.yours(heard.slice(early.length)) : null;
-      if (rest && rest.yours.length && (brain.speaking || brain.busy)) {
-        body?.brains?.noteTurnPacing?.(false); // user needed more breathing room
-        brain.interrupt(`they went on: "${heard}"`, { rest: true });
-      }
-      // instant barge-in: 1-2 word interrupt phrases ("stop", "wait", "hey reverie") or 2+ clean new words
-      else if (brain.speaking && !(early && sameWords(heard, early)) && isBargeIn(heard, h)) {
-        setVoiceDuck(false);
-        body?.brains?.noteChatterResponse?.(false);
-        brain.interrupt(`talked over by "${heard}"`);
-      }
-      // smart adaptive endpointing tuned by pacingDial (learns user's speaking cadence over time)
-      if (mine && !brain.speaking && !world.game?.heard) voice.settle(Math.round(settleDelay(heard) * (body?.brains?.pacingScale?.() ?? 1)));
-      const next = voice.next(); let said = next?.text;
-      if (said && watch.isVideo(said)) { watch.overheard(said); said = null; }
-      if (said) {
-        input.placeholder = 'Say something, or type…';
-        setVoiceDuck(false);
-        // pure hush while Reverie was talking: stop cleanly without sending a redundant LLM turn
-        if (isPureHush(said) && (brain.speaking || brain.busy)) {
-          body?.brains?.noteChatterResponse?.(false);
-          brain.interrupt(`hushed by "${said}"`);
-          said = null;
-        }
-      }
-      if (said) {
-        const f = brain.yours(said);
-        const all = f.words.length > 0 && f.yours.length === f.words.length;
-        const ok = brain.speaking ? isBargeIn(said, f)
-          : brain.busy ? isBargeIn(said, f) || all
-          : !f.words.length || f.yours.length / f.words.length > .3;
-        if (ok && karaoke && !karaoke.heardOk(said)) console.info(`[reverie] a song is on: took "${said}" for singing (say Reverie's name, or stop)`);
-        else if (ok && music && !music.heardOk(said)) console.info(`[reverie] music is on: took "${said}" for a lyric (say Reverie's name, or a music command)`);
-        else if (ok) {
-          if (!next.more) body?.brains?.noteTurnPacing?.(true);
-          body?.brains?.noteChatterResponse?.(true);
-          body?.react?.('think');
-          brain.hear(said, { more: next.more, at: next.at });
-        }
-        else { console.info(`[reverie] ignored its own voice: "${said}" (yours: ${f.yours.join(' ') || 'none'})`); if (debug) timing.textContent = 'ignored echo: ' + said; }
-      }
-    } else if (ducked) setVoiceDuck(false);
+    talk?.update(dt);
     if (captionT > 0) captionT -= dt;
     if (captionT <= 0 && !caption.hidden && !brain?.speaking) caption.hidden = true;
     if (awake) { body.update(dt); shaker?.update(dt); }
@@ -455,11 +387,14 @@ async function boot() {
   world.onSay = line => { if (brain.busy || brain.speaking) return false; brain.speak(line); return true; };
   world.pad = pad;
   morning = makeMorning({ world, brain, stage });
-  voice = new Listener({ onProblem: () => listeningOff(), onNote: debug ? line => { timing.textContent = 'mic: ' + line; } : null });
+  voice = new Listener({ onProblem: () => talk.off(), onNote: debug ? line => { timing.textContent = 'mic: ' + line; } : null });
+  // listening and speaking as one conversation (conversation.js): whose turn it is, talking over it, its echo
+  talk = makeConversation({ voice, brain, world, ui: { mic, input, timing }, debug, setStatus,
+    parts: () => ({ body, watch, karaoke, music, memory, keeper: world?.keeper }) });
   // (which games they play most, for the diary's habits)
   const play0 = world.play.bind(world);
   world.play = (game, o) => { memory.note('play', { game }); return play0(game, o); };
-  window.__reverie = { pace: { get fps() { return fpsFor(REVERIE); } }, world, brain, body, gs, voice, pad, memory, learning, diary, today, mood, show, shaker, music, helpers, google, reminders, timers, recapper, shop, achievements, trophies, garden, aquarium, capsules, storytime, evening, radio, clock, guide, themes, focus, watch, karaoke, jam };
+  window.__reverie = { pace: { get fps() { return fpsFor(REVERIE); } }, world, brain, body, gs, voice, talk, pad, memory, learning, diary, today, mood, show, shaker, music, helpers, google, reminders, timers, recapper, shop, achievements, trophies, garden, aquarium, capsules, storytime, evening, radio, clock, guide, themes, focus, watch, karaoke, jam };
   achievements.onUnlock(celebrateBadge);
   // its voice (about 48 MB the first time, then from the cache) loaded and its hello written while the light gets
   // ready, so the tap is answered at once: the web version of the engine otherwise loads it with the first line, and
@@ -697,28 +632,8 @@ function gameNews(text) {
   memory.note(...end);
 }
 
-async function startListening() {
-  if (voice.listening) return true;
-  const hot = [memory?.name, world?.keeper?.pet?.name, ...(world?.room || []).map(i => i.short || i.words)].filter(Boolean);
-  if (hot.length) voice.setHotwords?.(hot);
-  const ok = await voice.start();
-  mic.classList.toggle('on', !!ok);
-  if (ok) input.placeholder = 'Listening… or type';
-  else listeningOff();
-  return ok;
-}
-
-/** Listening stopped for good (refused, or this browser's recogniser isn't working): say so, and offer typing. */
-function listeningOff() {
-  mic.classList.remove('on');
-  input.placeholder = 'Type to Reverie…';
-  const p = voice.problem;
-  setStatus(p === 'denied' ? 'The microphone is off. Tap the mic to try again, or type.'
-    : p === 'broken' ? "Listening isn't working in this browser, so type instead. Tap the mic to try again."
-    : "This browser can't listen, so type instead.");
-  if (p === 'unavailable') mic.hidden = true;
-  input.focus({ preventScroll: true });
-}
+/** Listening on, from a tap (conversation.js). */
+const startListening = () => talk.start();
 
 form.addEventListener('submit', async e => {
   e.preventDefault();
@@ -746,16 +661,10 @@ async function startWatching(v) {
   brain.hear(`[watch] They picked ${v.kind === 'file' ? 'a video file from their device' : 'a video'} to watch together. ${typeof r === 'string' ? r : r.text}`, { at: performance.now(), news: true });
 }
 input.addEventListener('input', () => { speed.inputAt = performance.now(); if (input.value.length === 1) body?.notice(); if (input.value && brain?.speaking) brain.interrupt('started typing'); });
-addEventListener('keydown', e => { if (e.key === 'Escape' && (brain?.speaking || brain?.busy)) { brain.interrupt('escape key'); setVoiceDuck(false); } });
-mic.addEventListener('click', async () => {
+addEventListener('keydown', e => { if (e.key === 'Escape' && (brain?.speaking || brain?.busy)) { brain.interrupt('escape key'); talk?.duck(false); } });
+mic.addEventListener('click', () => {
   if (!awake) return wakeUp();   // (waking asks for the microphone itself)
-  // tapping the mic while Reverie is speaking hushes it and keeps listening ready for your next words
-  if (brain?.speaking || brain?.busy) { brain.interrupt('mic tap'); setVoiceDuck(false); if (!voice.listening && !voice.want) await startListening(); return; }
-  if (voice.listening || voice.want) { voice.stop(); mic.classList.remove('on'); input.placeholder = 'Say something, or type…'; return; }
-  // (denied before: the browser may let it ask again, or the person has to allow it in the site settings)
-  // ('broken': try every way again from the top)
-  if (voice.problem === 'denied' || voice.problem === 'broken') { if (voice.problem === 'broken') voice.way = voice.firstWay; voice.available = true; voice.problem = null; }
-  if (await startListening()) setStatus('');
+  talk.tap();
 });
 wake.addEventListener('click', wakeUp);
 look.addEventListener('click', () => { if (!show) return; wakeUp(); if (show.isOpen) show.close(); else show.open(); });

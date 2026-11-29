@@ -15,7 +15,7 @@ import { makeFocusState, formatClock } from '../src/focus-state.js';
 import { makeTinyBrains } from '../src/tiny-brains.js';
 import * as THREE from '../engine/node_modules/three/build/three.module.js';
 import { describe, colourName } from '../src/describe.js';
-import { isBargeIn, isPureHush, settleDelay } from '../src/turn-taking.js';
+import { isBargeIn, isPureHush, settleDelay, isBackchannel } from '../src/turn-taking.js';
 import { gameResultOf } from '../src/game-results.js';
 import { makeMemory, exportBackup, importBackup } from '../src/memory.js';
 import { freePlace, FIXTURES } from '../src/room.js';
@@ -336,6 +336,11 @@ const ok = (cond, msg) => { if (!cond) fail(msg); };
   ok(settleDelay('can you make um') === 1100, 'trailing hesitation "um" -> 1100 ms');
   ok(settleDelay('good morning') === 420, '2-word phrase -> 420 ms');
   ok(settleDelay('make a little ceramic teacup') === 580, 'normal sentence -> 580 ms');
+  // Backchannels: listening sounds while it talks, not a turn
+  for (const t of ['yeah', 'mm hmm', 'mm-hmm', 'uh huh', 'oh wow', 'ha ha', 'I see', 'okay', 'right'])
+    ok(isBackchannel(t), `"${t}" is a backchannel`);
+  for (const t of ['no', 'I', 'yeah but', 'stop', 'wait what', 'make a cat', 'yeah can you make it blue'])
+    ok(!isBackchannel(t), `"${t}" is not a backchannel`);
   console.log('turn-taking: ok');
 }
 
