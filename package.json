@@ -17,6 +17,7 @@
     "test:clean": "node tests/clean.mjs",
     "helpers:sync": "node --env-file-if-exists=.env.local scripts/helpers-sync.mjs",
     "test:sounds": "node tests/sounds.mjs",
+    "test:radio": "node tests/radio.mjs",
     "test:fluid": "node tests/fluid.mjs",
     "latency": "node tests/latency.mjs",
     "test:reminders": "node tests/reminders.mjs && node tests/push.mjs",
