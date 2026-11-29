@@ -28,7 +28,8 @@ const SPEAK_START_PROB = 0.72;
 const SPEAK_CONT_PROB = 0.45;
 const SPEAK_ONSET_FRAMES = 4; // 128 ms consecutive speech
 const SPEAK_MIN_RMS = 0.025;  // near-field energy gate against residual speakerphone bleed
-const SPEAK_TAIL_FRAMES = 8;  // 256 ms post-speech reverb guard after Reverie stops talking
+const SPEAK_TAIL_FRAMES = 8;  // 256 ms post-speech reverb guard on desktop
+const MOBILE_TAIL_FRAMES = 20; // 640 ms post-speech reverb guard on mobile speakerphone
 
 const PREROLL_FRAMES = 8;     // 256 ms ring buffer so first syllable is never clipped
 const HANGOVER_FRAMES = 15;   // 480 ms trailing silence before finalizing utterance
@@ -53,7 +54,7 @@ let decY = [0, 0], decOut = null, hyp = [], lastPartial = '';
 const fbank = new OnlineFbank();
 const preroll = [];
 let inSpeech = false, onsetCount = 0, silenceCount = 0, uttFrames = 0;
-let botSpeaking = false, botTail = 0;
+let botSpeaking = false, botTail = 0, hardMute = false;
 let ready = false, busy = false;
 const pendingAudio = [];
 
@@ -252,12 +253,24 @@ async function flushUtterance() {
 }
 
 async function processFrame(frame512) {
+  if (!botSpeaking && botTail > 0) botTail--;
+  const echoGuard = botSpeaking || botTail > 0;
+  // On mobile speakerphone (hardMute), drop frames completely while Reverie speaks + reverb tail
+  if (hardMute && echoGuard) {
+    if (inSpeech) {
+      inSpeech = false; onsetCount = 0; silenceCount = 0; uttFrames = 0;
+      await resetZipformer();
+    }
+    preroll.length = 0;
+    onsetCount = 0;
+    postMessage({ type: 'vad', prob: 0, speaking: false, rms: 0 });
+    return;
+  }
+
   let sum = 0;
   for (let i = 0; i < frame512.length; i++) sum += frame512[i] * frame512[i];
   const rms = Math.sqrt(sum / frame512.length);
 
-  if (!botSpeaking && botTail > 0) botTail--;
-  const echoGuard = botSpeaking || botTail > 0;
   const startTh = echoGuard ? SPEAK_START_PROB : START_PROB;
   const contTh = echoGuard ? SPEAK_CONT_PROB : CONT_PROB;
   const onsetNeed = echoGuard ? SPEAK_ONSET_FRAMES : ONSET_FRAMES;
@@ -330,8 +343,12 @@ self.onmessage = async e => {
     drain();
   } else if (m.type === 'speaking') {
     const on = !!m.on;
-    if (on && !botSpeaking && !inSpeech) { preroll.length = 0; onsetCount = 0; }
-    if (!on && botSpeaking) botTail = SPEAK_TAIL_FRAMES;
+    if (m.hardMute !== undefined) hardMute = !!m.hardMute;
+    if (on && !botSpeaking) {
+      if (hardMute || !inSpeech) { preroll.length = 0; onsetCount = 0; }
+      if (hardMute) { pendingAudio.length = 0; }
+    }
+    if (!on && botSpeaking) botTail = hardMute ? MOBILE_TAIL_FRAMES : SPEAK_TAIL_FRAMES;
     botSpeaking = on;
   } else if (m.type === 'hotwords') {
     hotBoosts = buildHotwordBoosts([...DEFAULT_HOTWORDS, ...(m.words || [])], tokens, 1.15);
