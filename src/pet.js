@@ -4,9 +4,15 @@
 // Reverie when it walks, chases anything thrown and noses it along the floor, runs to say hello when you come back,
 // curls up beside Reverie when it gets sleepy, and does tricks when asked. Tap it and it hops, with hearts. It gets
 // livelier the happier Reverie is. What it is and its name are kept on this device (it comes back next visit).
+// Tricks are learned (pet-tricks.js): it knows sit, and Reverie teaches it the rest with you, a few goes a day over
+// real days. A lesson is Reverie showing it the move, the pet having a go (a muddle or a puzzled "?" while it is
+// still learning), and a tap on the pet just after for a treat, which counts as an extra go.
 import gs from '../engine/src/gamescroll.js';
 import { colourOf } from './looks.js';
 import { inside, SHELL } from './shell.js';
+import { makeTricks, TRICKS, NEEDS, FEEL as TRICK_FEEL } from './pet-tricks.js';
+
+export { TRICKS };
 
 const KEY = 'reverie.pet.v1';
 // pet sizes, in metres (nose to rump; a bird beak to tail)
@@ -16,7 +22,6 @@ const NOT = new Set(['fish', 'shark', 'eel', 'puffer', 'angler', 'serpent', 'ogr
 // these never land; birds and a dragon take a little flight now and then
 const ALWAYS_FLY = new Set(['bee', 'butterfly', 'dragonfly']), CAN_FLY = new Set(['songbird', 'crow', 'duck', 'hawk', 'owl', 'dragon', 'imp']);
 const SAY = { quad: 'squeak', bird: 'chirp', insect: 'buzz', monster: 'growl' };
-export const TRICKS = ['sit', 'jump', 'spin', 'come', 'sleep', 'play_dead', 'zoomies', 'dance'];
 // where it may go: the floor of the room, and what is in the way there (x, z, radius)
 const BOUNDS = { x0: -1.75, x1: 1.9, z0: -1.35, z1: 1.2 };
 const STILL = [{ x: -1.15, z: -.85, r: .3 }, { x: 1.85, z: -.6, r: .2 }];   // (the pouf and the plant)
@@ -41,22 +46,37 @@ function save(o) { try { if (o) localStorage.setItem(KEY, JSON.stringify(o)); el
  * makePet({ scene, camera, creature, world, fx, floaties, mood, news }): one pet (or none).
  * update(dt) each frame, command(input) for the pet tool, tap(ray) for a tap, line() for Claude.
  */
-export function makePet({ scene, camera, creature: reverie, world, sparks, floaties, mood, news = () => {} }) {
+export function makePet({ scene, camera, creature: reverie, world, sparks, floaties, mood, news = () => {}, tricks = makeTricks() }) {
   const { THREE } = gs.hd;
+  const learned = tricks;
+  let star = false, cueT = -1, cued = null, treatUntil = -1;   // (a starred trick ends with a flourish; a lesson's go waits for Reverie's cue)
   let pet = null, about = null, mode = 'idle', modeT = 0, wait = 1, target = null, flying = 0, height = 0, pose = '', heading = 0;
   let chased = new WeakMap(), chasing = null, poseOnce = null, spin = 0, zT = 0, lastPat = -99, t = 0, wasWalking = false, wasDrowsy = false;
-  let pop = 1, chases = 0, base = 1, idlePose = null, trickNow = null;   // (what it is doing now: not kept)
+  let treats = 0, pop = 1, chases = 0, base = 1, idlePose = null, trickNow = null;   // (what it is doing now: not kept)
   // its name, floating over it for a moment when it is made or patted (the engine's sharp 3D text)
   let label = null, labelT = 0;
-  function showName(again = true) {
+  let labelSays = '';
+  function showName(again = true, text = about?.name) {
     if (!about) return;
     try {
-      if (!label) { label = gs.fx3d.text3d(about.name, { size: .035, color: '#fff7ef', font: 'bold', outline: .006, outlineColor: '#d2694a', align: 'center', face: true }); scene.add(label); }
-      else if (label.text !== about.name) { label.text = about.name; label.sync(); }
-      labelT = 2.6;
-    } catch (e) { if (e?.kitLoading && again) e.kitLoading.then(() => showName(false), () => {}); /* (its letters load the first time: shown once they're in) */ }
+      if (!label) { label = gs.fx3d.text3d(text, { size: .035, color: '#fff7ef', font: 'bold', outline: .006, outlineColor: '#d2694a', align: 'center', face: true }); scene.add(label); }
+      else if (label.text !== text) { label.text = text; label.sync(); }
+      labelT = 2.6; labelSays = text;
+    } catch (e) { if (e?.kitLoading && again) e.kitLoading.then(() => showName(false, text), () => {}); /* (its letters load the first time: shown once they're in) */ }
   }
-  const v = new THREE.Vector3(), c = new THREE.Vector3();
+  // (over it after a go: "jump!" when it worked, "jump?" when it didn't; after a treat, how the trick is coming on)
+  const sayGo = (k, works) => showName(true, works ? `${nice(k)}!${learned.word(k) === 'star' ? '!' : ''}` : `${nice(k)}?`);
+  const sayProgress = k => showName(true, { new: `learning ${nice(k)}`, learning: `learning ${nice(k)}`, knows: `${nice(k)}!`, star: `${nice(k)}!!` }[learned.word(k)]);
+  const nice = k => k.replace('_', ' ');
+  const v = new THREE.Vector3(), c = new THREE.Vector3(), side = new THREE.Vector3();
+  // (words over it slide in from the edge of the screen when it is near one, so a long one isn't cut off)
+  function keepOnScreen(o, half) {
+    side.setFromMatrixColumn(camera.matrixWorld, 0).multiplyScalar(half);
+    const mid = v.copy(o.position).project(camera).x, edge = c.copy(o.position).add(side).project(camera).x - mid;
+    if (!(edge > 1e-4)) return;
+    const over = Math.max(0, Math.abs(mid) + edge - .96) * Math.sign(mid);
+    if (over) o.position.addScaledVector(side, -over / edge);
+  }
 
   // (no seed: the animal as the book shows it, so a fox is a fox's colours; a colour asked for is its coat)
   const optionsOf = a => ({ like: a.like, size: SIZE[gs.models.creature.likes[a.like]] || .24, ...(a.colour ? { colour: a.colour } : {}), fur: furFor() });
@@ -161,7 +181,7 @@ export function makePet({ scene, camera, creature: reverie, world, sparks, float
 
     if (label) {
       labelT -= dt; label.visible = labelT > 0;
-      if (label.visible) { const k = Math.min(1, (2.6 - labelT) / .2, labelT / .3); label.scale.setScalar(Math.max(.01, k)); label.position.set(where().x, where().y + pet.size.height + .17, where().z); }
+      if (label.visible) { const k = Math.min(1, (2.6 - labelT) / .2, labelT / .3); label.scale.setScalar(Math.max(.01, k)); label.position.set(where().x, where().y + pet.size.height + .17, where().z); keepOnScreen(label, labelSays.length * .035 * .3); }
     }
     switch (mode) {
       case 'idle': {
@@ -232,11 +252,20 @@ export function makePet({ scene, camera, creature: reverie, world, sparks, float
       case 'trick': doTrick(dt); break;
       default: setMode('idle');
     }
-    if (mode !== 'trick' || trickNow !== 'spin') pet.rotation.z += (0 - pet.rotation.z) * (1 - Math.exp(-dt * 8));
+    if (mode !== 'trick' || trickNow !== 'confused') pet.rotation.z += (0 - pet.rotation.z) * (1 - Math.exp(-dt * 8));
   }
 
   function doTrick(dt) {
+    // a lesson: it watches Reverie show it first, then has its go
+    if (cued) { stand(dt, 'idle'); face(dt, reverie.root.position.x, reverie.root.position.z); if ((cueT -= dt) <= 0) { const g = cued; cued = null; go(g); } return; }
     const k = trickNow;
+    if (k === 'confused') {
+      // doesn't get it yet: a puzzled head tilt, a "?" and a little sound
+      faceCamera(dt); stand(dt, 'idle'); pet.rotation.z = Math.sin(modeT * 4.5) * .22 * Math.min(1, modeT * 3);
+      if (modeT < .05) { floaties.burst({ x: where().x, y: where().y + height + pet.size.height + .06, z: where().z }, { kind: 'what', n: 1, rise: .2 }); sound(.8); }
+      if (modeT > 1.8) setMode('idle', { wait: 1.5 });
+      return;
+    }
     if (k === 'come') { if (travel(dt, { x: .25, z: .8 }, pet.speeds.run || .6, .08)) { faceCamera(dt); stand(dt, 'sit'); if (modeT > 3) setMode('idle'); } return; }
     if (k === 'zoomies') { setMode('zoom'); return; }
     if (k === 'sleep') { setMode('sleep'); return; }
@@ -252,6 +281,50 @@ export function makePet({ scene, camera, creature: reverie, world, sparks, float
     pet.rig.update(dt, { speed: 0 });
     if (modeT > (pose === 'dead' ? 3.5 : pose === 'sit' ? 4 : 1.5)) { if (pose === 'dead') { play('jump', { once: true, again: true }); sound(1.5); } setMode('idle'); }
   }
+
+  // ---- tricks: a go at one (it works, or it muddles it: does one it knows instead, or looks puzzled)
+  function perform(k, works) {
+    let doing = k;
+    if (!works) {
+      const known = TRICKS.filter(x => x !== k && learned.level(x) >= 2 && !['sleep', 'zoomies', 'come'].includes(x));
+      doing = known.length && Math.random() < .55 ? known[Math.floor(Math.random() * known.length)] : 'confused';
+    }
+    trickNow = doing; setMode('trick');
+    if (works && star) floaties.burst({ x: where().x, y: where().y + height + pet.size.height, z: where().z }, { kind: 'star', n: 4 });
+    return doing;
+  }
+  function go(g) {
+    perform(g.k, g.works); treatUntil = t + TRICK_FEEL.treatWindow + 2;
+    if (g.works) { sound(1.1); reverie.gesture?.(g.up ? 'tada' : 'bounce'); } else reverie.gesture?.('shrug');
+    sayGo(g.k, g.works);
+  }
+  function learnedNews(k, up, how) {
+    if (!up || up === 'learning') return '';
+    if (up === 'knows') world.achievements?.track?.('tricks', { add: k });
+    floaties.burst({ x: where().x, y: where().y + height + pet.size.height + .05, z: where().z }, { kind: 'star', n: 6 });
+    gs.sound.sounds.twinkle?.();
+    return up === 'knows' ? ` ${about.name} has learned ${nice(k)}${how}! Now it does it whenever asked.` : ` ${about.name} is now a star at ${nice(k)}${how}!`;
+  }
+  /** A lesson: Reverie shows it the move, it has a go, and a treat (a tap) just after counts as another go. */
+  function train(name) {
+    if (!pet) return { text: 'Not done: you have no pet yet. Make one with action make.', error: true };
+    const k = trickName(name);
+    if (!TRICKS.includes(k)) return { text: `Not done: tricks are ${TRICKS.join(', ')}.`, error: true };
+    if (!learned.open(k)) return { text: `Not yet: ${about.name} needs to know ${nice(NEEDS[k])} before it can learn ${nice(k)}. Train ${nice(NEEDS[k])} first.`, error: true };
+    const before = learned.word(k), r = learned.attempt(k, { training: true });
+    star = r.level === 'star';
+    // Reverie shows it (a point and a nod), then it has its go
+    reverie.gesture?.('point'); trickNow = k; setMode('trick'); cued = { k, works: r.works, up: r.up }; cueT = .9;
+    mood?.fun('trick', .6);
+    const p = learned.progress(k);
+    const how = r.works ? `${about.name} got it right` : `${about.name} had a go but muddled it (still learning)`;
+    const tail = r.capped && r.added === 0
+      ? ` ${about.name} has practised ${nice(k)} enough for today: it learns best with a sleep in between. More tomorrow.`
+      : r.up && r.up !== 'learning' ? learnedNews(k, r.up, '')
+        : ` ${nice(k)}: ${p.level === 'new' ? 'just starting' : p.level} (${learned.toNext(k)}). Tap ${about.name} in the next few seconds to give a treat: it counts as an extra go.`;
+    return `Lesson: ${nice(k)}. You showed ${about.name} how; ${how}.${tail}${before === 'new' && r.up === 'learning' ? ` It is starting to get the idea.` : ''}`;
+  }
+  const trickName = name => String(name || '').toLowerCase().replace(/[\s-]+/g, '_').replace(/^roll_over$/, 'play_dead').replace(/^(lie_down|nap)$/, 'sleep').replace(/^(here|come_here)$/, 'come');
 
   // ---- what it is told
   async function make({ animal, name, colour }) {
@@ -271,15 +344,25 @@ export function makePet({ scene, camera, creature: reverie, world, sparks, float
     sparks?.({ x: r.x + .22, y: .15, z: r.z + .35 }, '#ffd6f0');
     gs.sound.sounds.twinkle?.(); setTimeout(() => sound(1.2), 450);
     setMode('greet');
-    save(a); mood?.fun('newpet'); showName();
+    save(a); learned.reset(); mood?.fun('newpet'); showName();
     return `Made ${a.name}, a tiny ${col ? colour + ' ' : ''}${like}${kind() === 'insect' || ALWAYS_FLY.has(like) ? ' that flutters about' : ''}, as your pet. It is at your feet, will wander the room, chase things you throw, and is remembered next time.${old ? ` (${old} has gone off to live on a lovely farm of pets in the clouds.)` : ''}`;
   }
   function trick(name) {
     if (!pet) return { text: 'Not done: you have no pet yet. Make one with action make.', error: true };
-    const k = String(name || '').toLowerCase().replace(/[\s-]+/g, '_').replace(/^roll_over$/, 'play_dead').replace(/^(lie_down|nap)$/, 'sleep').replace(/^(here|come_here)$/, 'come');
+    const k = trickName(name);
     if (!TRICKS.includes(k)) return { text: `Not done: tricks are ${TRICKS.join(', ')}.`, error: true };
-    trickNow = k; setMode('trick'); mood?.fun('trick'); sound(1.1);
-    return `${about.name} does ${k.replace('_', ' ')}.`;
+    const L = learned.word(k);
+    if (L === 'new') {
+      perform(k, false); trickNow = 'confused'; sayGo(k, false); treatUntil = -1;
+      return learned.open(k) ? `${about.name} doesn't know ${nice(k)} yet and looks puzzled. You can teach it together (action train): a few goes a day, and it learns it over a couple of days.`
+        : `${about.name} doesn't know ${nice(k)} yet and looks puzzled. It needs to learn ${nice(NEEDS[k])} first (action train).`;
+    }
+    const r = learned.attempt(k);
+    star = r.level === 'star'; cued = null; treatUntil = t + TRICK_FEEL.treatWindow;
+    const did = perform(k, r.works); mood?.fun('trick'); if (r.works) sound(1.1);
+    const up = learnedNews(k, r.up, ' from all that practice');
+    if (r.works) return `${about.name} does ${nice(k)}${star ? ' with a flourish (a star at it)' : L === 'learning' ? ' (still learning it, so a treat now would help)' : ''}.${up}`;
+    return `${about.name} is still learning ${nice(k)} and ${did === 'confused' ? 'looks puzzled' : `did ${nice(did)} instead`}. More lessons (action train) will help.`;
   }
   const defaultName = like => {
     const N = ['Pip', 'Biscuit', 'Bean', 'Mochi', 'Pebble', 'Noodle', 'Button', 'Sprout', 'Waffle', 'Bramble', 'Toast', 'Fig'];
@@ -295,6 +378,12 @@ export function makePet({ scene, camera, creature: reverie, world, sparks, float
     /** True while its name floats over it. */
     /** The trick it is doing, or the last one. */
     get trick() { return trickNow; },
+    /** What it has learned (pet-tricks.js). */
+    get tricks() { return learned; },
+    /** Treats given (for tests). */
+    get treats() { return treats; },
+    /** What floats over it now (its name, or how a trick is coming on). */
+    get label() { return label?.visible ? labelSays : ''; },
     get nameShown() { return !!label?.visible; },
     /** Things it has chased (for tests). */
     get chases() { return chases; },
@@ -313,16 +402,26 @@ export function makePet({ scene, camera, creature: reverie, world, sparks, float
       c.copy(where()); c.y += height + pet.size.height * .5;
       if (ray.ray.distanceToPoint(c) > Math.max(.1, pet.size.length * .55)) return false;
       if (t - lastPat < .4) return true;
+      const treat = t < treatUntil ? learned.treat() : null;
+      if (treat) {
+        // a treat just after a go: a munch, more hearts, and an extra go's practice
+        setMode('patted'); gs.sound.sounds.munch?.(1.5); hearts(6); mood?.fun('pet'); treats++;
+        const up = learnedNews(treat.k, treat.up, ' with that treat');
+        if (up) news(`[pet] They gave ${about.name} a treat.${up}`); else sayProgress(treat.k);
+        lastPat = t;
+        return true;
+      }
       setMode('patted'); sound(1.2); hearts(4); mood?.fun('pet'); showName();
       if (t - lastPat > 30) news(`[pet] They patted ${about.name}.`);
       lastPat = t;
       return true;
     },
-    /** The pet tool: { action: make | trick | rename | away, animal, name, colour, trick }. Resolves a sentence. */
+    /** The pet tool: { action: make | trick | train | rename | away, animal, name, colour, trick }. Resolves a sentence. */
     async command(input = {}) {
       const act = String(input.action || 'make').toLowerCase();
       if (act === 'make') return make(input);
       if (act === 'trick') return trick(input.trick);
+      if (act === 'train') return train(input.trick);
       if (!pet) return { text: 'Not done: you have no pet yet. Make one with action make.', error: true };
       if (act === 'rename') { const n = String(input.name || '').trim().slice(0, 24); if (!n) return { text: 'Not done: no name given.', error: true }; const old = about.name; about.name = n; save(about); sound(); showName(); return `${old} is now called ${n}.`; }
       if (act === 'away') {
@@ -330,13 +429,14 @@ export function makePet({ scene, camera, creature: reverie, world, sparks, float
         const n = about.name; pet.removeFromParent(); pet = null; about = null; save(null); if (label) label.visible = false, labelT = 0;
         return `${n} has gone off to a cosy pet farm in the clouds. You have no pet now.`;
       }
-      return { text: `Not done: action must be make, trick, rename or away.`, error: true };
+      return { text: `Not done: action must be make, trick, train, rename or away.`, error: true };
     },
     /** A line for Claude about the pet. */
     line() {
       if (!about) return '';
       const doing = { idle: 'pottering about', wander: 'wandering about', flit: 'flying about', zoom: 'doing zoomies', follow: 'trotting after you', chase: 'chasing something you threw', greet: 'running to say hello', sleep: 'curled up asleep beside you', patted: 'being patted', trick: 'doing a trick' }[mode] || 'about';
-      return ` Your pet: ${about.name}, a tiny ${about.like}, ${doing}.`;
+      const tr = learned.summary();
+      return ` Your pet: ${about.name}, a tiny ${about.like}, ${doing}.${tr ? ` Tricks: ${tr}.` : ''}`;
     },
   };
 }

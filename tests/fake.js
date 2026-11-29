@@ -47,7 +47,7 @@ function plan(body) {
     if (/camera window is open/i.test(r)) return { text: 'Go on, show me something!', tools: [] };
     if (/drawing pad is open/i.test(r)) return { text: 'Go on, draw me something!', tools: [] };
     if (/shopping helper has gone off/.test(r)) return { text: 'Off it goes, shopping!', tools: [] };
-    if (/^Made .*as your pet|does |is now called|gone off/.test(r)) return { text: 'Aww, look at it!', tools: [] };
+    if (/^Made .*as your pet|does |is now called|gone off|^Lesson|doesn't know|still learning|Not yet/.test(r)) return { text: 'Aww, look at it!', tools: [] };
     if (/^Sent \w+ (off|back out)/.test(r)) return { text: 'Off it goes!', tools: [] };
     if (/^Not sent/.test(r)) return { text: 'Hmm, my helpers are busy.', tools: [] };
     if (/ is (searching|reading|getting started|thinking|writing)| finished| was called back|full report/.test(r)) return { text: 'Let me see, my helpers are busy bees.', tools: [] };
@@ -176,6 +176,7 @@ function plan(body) {
   if (/^pick (the|a) (flower|strawberry)/.test(said)) return { text: 'Snip!', tools: [['garden', { action: 'pick' }]] };
   if (/^\[garden\]/.test(said)) return { text: 'Look at them grow!', tools: [] };
   if ((m = /(?:get|make) (?:me )?an? (?:pet )?(\w+)(?: called (\w+))?/.exec(said)) && /pet|called/.test(said)) return { text: 'A pet! Hold on.', tools: [['pet', { action: 'make', animal: m[1], ...(m[2] ? { name: m[2] } : {}) }]] };
+  if ((m = /^(?:train|teach) (?:the )?pet (sit|jump|spin|come|sleep|play_dead|zoomies|dance)/.exec(said))) return { text: 'Lesson time!', tools: [['pet', { action: 'train', trick: m[1] }]] };
   if ((m = /^pet (sit|jump|spin|come|sleep|play_dead|zoomies|dance)/.exec(said))) return { text: 'Watch this.', tools: [['pet', { action: 'trick', trick: m[1] }]] };
   const SPOT = /(by the window|on the windowsill|on the workbench|on the shelf|on the rug|left of you|right of you|in front of you|back left corner|by the barrel|front left|front right|your hands|away)/;
   if ((m = /make (?:me )?(an? .+?) and put it (.+)/.exec(said))) return { text: 'Coming right up, and I know just where.', tools: [['place', { item: m[1], spot: SPOT.exec(m[2])?.[1] || m[2] }]] };
