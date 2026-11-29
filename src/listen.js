@@ -57,7 +57,8 @@ export class Listener {
     this.firstWay = this.way = (EDGE || ANDROID) ? 2 : 0;      // index into WAYS (Edge/Android: straight to plain)
     this.fails = 0;               // failures in a row at this way
     this.log = [];
-    this._localStt = WANT_LOCAL ? new LocalStt({
+    // (the on-device Zipformer only knows English: other languages keep the browser's recogniser)
+    this._localStt = WANT_LOCAL && /^en(-|$)/i.test(language) ? new LocalStt({
       onNote: msg => this.note(msg),
       onReady: () => this._activateLocal(),
       onPartial: text => {

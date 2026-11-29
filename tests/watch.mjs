@@ -71,8 +71,17 @@ const ok = (cond, msg) => { if (!cond) fail(msg); };
   ok(bad.status === 400, 'a bad id is refused');
   const good = await handleVideo(new Request('http://x/api/video?v=abcdefghijk'), {}, yt);
   ok(good.status === 200 && /max-age=86400/.test(good.headers.get('cache-control')), 'captions are cached a day');
-  const s = await (await handleVideo(new Request('http://x/api/video?q=bees'), {}, yt)).json();
-  ok(s.error === 'search is not set up', 'no search without a key');
+  // with no key: YouTube's own search, asked for with Restricted Mode on
+  const found = async (url, o = {}) => {
+    if (!url.includes('/youtubei/v1/search')) return new Response('', { status: 404 });
+    const body = JSON.parse(o.body);
+    ok(body.context.user?.enableSafetyMode === true && /f2=8000000/.test(o.headers?.cookie || ''), 'the keyless search asks for Restricted Mode');
+    return Response.json({ contents: [{ videoRenderer: { videoId: 'abcdefghijk', title: { runs: [{ text: 'Bees at work' }] }, ownerText: { runs: [{ text: 'Buzz' }] } } }] });
+  };
+  const s = await (await handleVideo(new Request('http://x/api/video?q=bees'), {}, found)).json();
+  ok(s.results?.[0]?.id === 'abcdefghijk' && s.results[0].title === 'Bees at work', 'search without a key: ' + JSON.stringify(s));
+  const none = await (await handleVideo(new Request('http://x/api/video?q=bees'), {}, async () => new Response('', { status: 500 }))).json();
+  ok(none.error, 'search that finds nothing says so');
   const s2 = await (await handleVideo(new Request('http://x/api/video?q=bees'), { YOUTUBE_API_KEY: 'k' }, async url => {
     ok(/googleapis\.com\/youtube\/v3\/search/.test(url) && /safeSearch=strict/.test(url) && /videoEmbeddable=true/.test(url), 'searches safely for videos that can be embedded');
     return Response.json({ items: [{ id: { videoId: 'abcdefghijk' }, snippet: { title: 'Bees &amp; honey', channelTitle: 'Buzz' } }] });

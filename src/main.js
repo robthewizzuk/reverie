@@ -10,6 +10,7 @@ import { makeBrain } from './brain.js';
 import { makeBody } from './body.js';
 import { Listener, sameWords } from './listen.js';
 import { isBargeIn, isPureHush, settleDelay } from './turn-taking.js';
+import { gameResultOf } from './game-results.js';
 import { askPlace, placeAt, weather, contextLine } from './place.js';
 import { makePad, madeFrom } from './doodle.js';
 import { makeMood, toneOf } from './mood.js';
@@ -640,12 +641,7 @@ function gameNews(text) {
   let end = null;
   if (/^\[chess\]/.test(text)) { const level = g?.level; end = /checkmate: they beat you/i.test(text) ? ['chess', { result: 'won', level }] : /checkmate: you won/i.test(text) ? ['chess', { result: 'lost', level }] : /stalemate|game is a draw/i.test(text) ? ['chess', { result: 'drawn', level }] : null; }
   else if (/^\[quiz\] That was the last question/.test(text)) { const m = /scored (\d+) out of (\d+)/.exec(text); if (m) end = ['quiz', { score: +m[1], of: +m[2] }]; }
-  else if (/^\[(battleships|cards|words|noughts)\]/.test(text)) {
-    const tag = /^\[(\w+)\]/.exec(text)[1];
-    if (/fleet cleared|they won|you win|solved|spot on|blackjack! they win|dealer busts|they beat you/i.test(text)) end = ['game_result', { game: tag, result: 'won' }];
-    else if (/reverie won|dealer wins|out of guesses|they lost|busted|sank their last ship|you won/i.test(text)) end = ['game_result', { game: tag, result: 'lost' }];
-    else if (/draw|push|tie/i.test(text)) end = ['game_result', { game: tag, result: 'drawn' }];
-  }
+  else { const r = gameResultOf(text); if (r) end = ['game_result', r]; }
   if (!end) return;
   // (the same ending can be told twice; a new round is a new game object start)
   const id = end[0] + JSON.stringify(end[1]) + key + Math.floor(performance.now() / 15000);

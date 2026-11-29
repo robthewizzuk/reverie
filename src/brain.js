@@ -24,10 +24,11 @@ const MOODS = ['calm', 'happy', 'excited', 'curious', 'sad', 'surprised'];
 // Text for the voice: no markdown, no stage directions.
 const spoken = s => s.replace(/[*_#`~>|]/g, '').replace(/\[(?!hmm|laugh|sigh|gasp)[^\]]*\]/gi, '').replace(/\s+/g, ' ').trim();
 
-// The mic hears the creature too, and the recogniser's last words about a line can arrive briefly after it was said.
-// While a line is actively speaking (until === Infinity), its words are filtered; once finished, echo clears after
-// ECHO_KEEP ms (1.8 s) so replying with similar words ("Yes, a red dragon!") is never swallowed as echo.
-const ECHO_KEEP = 1800;
+// The mic hears the creature too, and the recogniser's last words about a line can come a few seconds after it was
+// said (on a laptop the browser's recogniser often gives its final 2 to 3 s late, and there is no half-duplex mic there).
+// While a line is speaking (until === Infinity) its words are filtered, and for ECHO_KEEP ms after it ends. 4 s still
+// lets a reply that shares its words through ("Yes, a red dragon!" has "yes" of its own, which is enough when quiet).
+const ECHO_KEEP = 4000;
 const wordsOf = s => String(s).toLowerCase().normalize('NFKD').replace(/[\u0300-\u036f]/g, '').replace(/[^a-z0-9 ]+/g, ' ').split(/\s+/).filter(w => w.length > 2);
 function near(a, b) {
   if (a === b) return true;
@@ -185,7 +186,8 @@ function checkInput(name, input) {
   if (name === 'capsule' && (!['seal', 'open', 'list', 'remove'].includes(input.action) || ['note', 'prop', 'until', 'label', 'id'].some(k => input[k] != null && typeof input[k] !== 'string'))) return 'action must be seal, open, list or remove, and the rest text';
   if (name === 'story' && (!['start', 'puppet', 'scene', 'end'].includes(input.action) || ['title', 'theme', 'time', 'weather', 'prop', 'character', 'voice', 'effect', 'beat'].some(k => input[k] != null && typeof input[k] !== 'string'))) return 'action must be start, puppet, scene or end, and the rest text';
   if (name === 'jam' && (!['start', 'change', 'pad', 'stop'].includes(input.action) || ['style', 'mood', 'pad'].some(k => input[k] != null && typeof input[k] !== 'string') || (input.bpm != null && typeof input.bpm !== 'number'))) return 'action must be start, change, pad or stop, bpm a number, the rest text';
-  if (name === 'radio' && (!['play', 'stop', 'next', 'volume', 'list'].includes(input.action) || (input.station != null && typeof input.station !== 'string') || (input.level != null && typeof input.level !== 'number'))) return 'action must be play, stop, next, volume or list, level a number, station text';
+  if (name === 'radio' && (!['play', 'preset', 'mix', 'stop', 'next', 'volume', 'list'].includes(input.action) || ['station', 'preset', 'binaural_mode'].some(k => input[k] != null && typeof input[k] !== 'string') || (input.level != null && typeof input.level !== 'number')
+    || (input.layers != null && (typeof input.layers !== 'object' || Array.isArray(input.layers) || Object.values(input.layers).some(x => typeof x !== 'number'))))) return 'action must be play, preset, mix, stop, next, volume or list, level a number, layers numbers from 0 to 100, the rest text';
   if (name === 'theme' && (!['apply', 'save', 'delete', 'list'].includes(input.action) || (input.name != null && typeof input.name !== 'string'))) return 'action must be apply, save, delete or list, name text';
   if (name === 'focus' && (!['start', 'break', 'pause', 'resume', 'stop', 'status'].includes(input.action) || ['label', 'radio'].some(k => input[k] != null && typeof input[k] !== 'string') || (input.minutes != null && typeof input.minutes !== 'number'))) return 'action must be start, break, pause, resume, stop or status, minutes a number, the rest text';
   return null;
@@ -251,17 +253,7 @@ export function makeBrain({ world, onCaption = () => {}, onStatus = () => {}, on
     if (name === 'think_harder') return Promise.resolve(deepNow
       ? { text: 'You are already thinking harder. Answer the question now.', error: true }
       : { text: 'Handed over to deeper thinking. You are now thinking harder about this question: answer it now, and do not call think_harder again.', deep: true });
-    const TOOL_STATUS = {
-      make: 'crafting…', change: 'reshaping…', place: 'arranging room…', room_colours: 'painting room…',
-      play: 'setting up game…', weather: 'checking weather…', recall: 'checking diary…',
-      send_helper: 'sending a helper…', helpers: 'checking helpers…', email: 'checking email…',
-      calendar: 'checking calendar…', watch: 'loading video…', shop: 'checking shops…',
-      theme: 'switching theme…', radio: 'tuning radio…', focus: 'setting focus timer…',
-      aquarium: 'tending aquarium…', capsule: 'checking time capsules…', story: 'opening storybook…',
-      jam: 'tuning jam pads…',
-    };
-    const statusLabel = TOOL_STATUS[name];
-    if (statusLabel) onStatus(statusLabel);
+    // (no words on screen while it works, such as "crafting…": there is no "thinking…" line; the bubble shows when it speaks)
     const fn = { make: () => world.make(input.words), change: () => world.change(input.words), toss: () => world.toss(), weather: () => weather(input.place), clear: () => world.clear({ room: !!input.room }), place: () => /^undo$/i.test(String(input.spot || '').trim()) ? world.undoRoom() : world.place(input), room_colours: () => input.undo ? world.undoRoom() : world.recolourRoom(input), act: () => world.act(input.gesture, input.mood), voice: async () => { const r = setVoice(input), d = r.error ? '' : world.dressFor?.(voiceNow().name) || ''; return d ? { ...r, text: `${r.text} ${d}` } : r; }, wear: () => world.wear(input), colours: () => world.recolour(input),
       play: () => world.play(input.game, { level: input.level, mode: input.mode }), game_move: () => world.game ? world.game.command(input.move) : Promise.resolve('No game is being played.'), stop_game: () => world.stopGame(),
       roll: () => world.roll(input.dice || '1d6'), pet: () => world.pet(input), ...Object.fromEntries(Object.entries(extra).map(([k, f]) => [k, () => f(input)])) }[name];
@@ -386,7 +378,6 @@ export function makeBrain({ world, onCaption = () => {}, onStatus = () => {}, on
             if (e?.name === 'AbortError' || my !== turn || did.something || !transient(e) || attempt >= 2) throw e;
             const delay = attempt === 0 ? RETRY_WAIT : RETRY_WAIT * 2.3;
             console.info(`[reverie] retrying turn (attempt ${attempt + 2}): ${e?.message || e}`);
-            onStatus('reconnecting…');
             await wait(delay); if (my !== turn) return;
           }
         }
