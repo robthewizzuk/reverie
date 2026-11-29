@@ -557,9 +557,10 @@ export function makeWorld() {
   async function buildIt(input = {}) {
     if (game) return { text: 'Not done: a game is on the table. Put the game away first.', error: true };
     const action = input.action || 'add', name = String(input.name || '').trim().slice(0, 60);
-    const mine = isBuilt(held) ? held : null;
+    let mine = isBuilt(held) ? held : null;
     if (action === 'start') {
       if (held) release(held, 'aside');
+      mine = null;   // (a thing being built is put down too: this one starts fresh)
       building = { name: name || 'our creation' };
       if (!input.part) { creature.gesture('nod'); return `Ready to build ${building.name}. Nothing is made yet: add the first part, which is the base everything else goes on.`; }
     }

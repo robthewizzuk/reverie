@@ -119,6 +119,11 @@ if (b?.parts.length !== 6 || b.name !== 'the cosy cottage') fail('could not carr
 await page.waitForTimeout(800);
 await shot('4-more');
 
+// 8. a new build while holding one starts fresh (the cottage is put down)
+await ask("let's build a robot from a tin can");
+b = await building();
+if (b?.parts.length !== 1 || b.name !== 'a robot') fail('a new build did not start fresh: ' + JSON.stringify(b));
+
 if (errors.length) fail('page errors: ' + errors.join(' | '));
 await browser.close();
 console.log(process.exitCode ? 'build: failed' : 'build: ok');
