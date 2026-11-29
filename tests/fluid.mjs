@@ -22,7 +22,7 @@ await page.route('**/api/warm', r => { warmed++; r.continue(); });
 await page.route('**/api/turn', r => { turns++; if (failNext > 0) { failNext--; return r.abort('connectionreset'); } r.continue(); });
 
 // a recogniser that says what the test tells it to: window.__heard(text, final) and window.__end()
-await page.addInitScript(() => {
+const fakeRecogniser = () => {
   Object.defineProperty(Navigator.prototype, 'webdriver', { get: () => false });
   window.__gsOwnVoice = false;   // (the built-in voice can't download here: the browser's own, or the bubble alone)
   class FakeRec {
@@ -30,6 +30,10 @@ await page.addInitScript(() => {
     stop() { this.abort(); }
     abort() { if (window.__rec === this) window.__rec = null; setTimeout(() => this.onend?.(), 5); }
   }
+  // Chrome's recogniser on the device (the only browser recogniser Reverie uses): ?ondevice=no makes it a Chrome without one
+  FakeRec.prototype.processLocally = false;
+  FakeRec.available = async () => /ondevice=no/.test(location.search) ? 'unavailable' : 'available';
+  FakeRec.install = async () => true;
   window.SpeechRecognition = FakeRec;
   const ev = rec => { const results = rec.results.map(r => Object.assign([{ transcript: r.t }], { isFinal: r.final })); return { resultIndex: rec.from, results }; };
   window.__heard = (t, final = false) => {
@@ -42,11 +46,12 @@ await page.addInitScript(() => {
     return true;
   };
   window.__end = () => { const rec = window.__rec; if (!rec) return; window.__rec = null; rec.onend?.(); };
-});
+};
+await page.addInitScript(fakeRecogniser);
 
 const errors = [], logs = [];
 page.on('pageerror', e => errors.push(String(e)));
-page.on('console', m => { const t = m.text(); if (/\[reverie\]/.test(t)) { logs.push(t); if (!/mic: (sound|audio|speech|start)/.test(t)) console.log('  page:', t.slice(0, 200)); } });
+page.on('console', m => { const t = m.text(); if (/\[reverie\]/.test(t)) { logs.push(t); if (process.env.ALLMIC || !/mic: (sound|audio|speech|start)/.test(t)) console.log('  page:', t.slice(0, 200)); } });
 let failed = 0;
 const fail = msg => { console.error('FAIL:', msg); failed++; process.exitCode = 1; };
 const ok = msg => console.log('ok:', msg);
@@ -158,7 +163,47 @@ await quiet(); await wait(300);
 // 9. one mode: the mic button shows whose turn it is, and its own voice goes through the echo canceller (Chromium)
 const conv = await page.evaluate(() => ({ state: window.__reverie.talk.state, echo: window.__reverie.talk.echo }));
 if (conv.state === 'listening') ok('back to listening after its turn'); else fail('state after its turn: ' + conv.state);
+if (await page.evaluate(() => window.__rec?.processLocally === true && window.__reverie.voice.mode === 'chrome')) ok("Chrome's recogniser runs on the device"); else fail('the recogniser is not on the device');
 if (conv.echo.live) ok('its voice plays through the echo canceller'); else fail('its voice is not echo cancelled: ' + conv.echo.why);
+
+// 10. never hears itself: where its voice isn't echo cancelled (?echo=off, as on a phone or Safari), the recogniser
+// is stopped while it talks and started again just after, so its own words never reach it
+{
+  const p2 = await browser.newPage({ viewport: { width: 420, height: 820 }, deviceScaleFactor: 1, permissions: ['microphone'] });
+  await p2.addInitScript(fakeRecogniser);
+  p2.on('pageerror', e => errors.push(String(e)));
+  p2.on('console', m => { if (process.env.ALLMIC && /mic:/.test(m.text())) console.log('  p2:', m.text().slice(0, 160)); });
+  await p2.goto(url + (url.includes('?') ? '&' : '?') + 'echo=off');
+  await p2.waitForSelector('#wake:not([hidden])', { timeout: 120000 });
+  await p2.click('#wake');
+  await p2.waitForFunction(() => window.__rec && !window.__reverie.brain.busy && !window.__reverie.brain.speaking, null, { timeout: 60000 });
+  await p2.waitForTimeout(500);
+  const before = await p2.evaluate(() => window.__reverie.brain.history.filter(m => m.role === 'user').length);
+  await p2.evaluate(() => window.__reverie.brain.speak('Shall we make a little paper boat together today?'));
+  await p2.waitForFunction(() => window.__reverie.brain.speaking, null, { timeout: 5000 });
+  await p2.waitForTimeout(400);
+  const during = await p2.evaluate(() => ({ rec: !!window.__rec, deaf: window.__reverie.voice.deaf, heard: window.__heard('shall we make a little paper boat', true) }));
+  if (!during.rec && during.deaf && !during.heard) ok('without the echo canceller it stops listening while it talks'); else fail('it listened while its voice was not echo cancelled: ' + JSON.stringify(during));
+  await p2.waitForFunction(() => !window.__reverie.brain.speaking, null, { timeout: 30000 });
+  await p2.waitForFunction(() => window.__rec || window.__reverie.brain.speaking, null, { timeout: 6000 }).then(() => ok('and listens again just after'), () => fail('it did not listen again after talking'));
+  await p2.waitForTimeout(800);
+  const after = await p2.evaluate(() => window.__reverie.brain.history.filter(m => m.role === 'user').length);
+  if (after === before) ok('no turn from its own voice'); else fail('its own voice made a turn');
+  await p2.close();
+}
+
+// 11. all on the device: a Chrome with no on-device recogniser never falls back to the cloud one
+{
+  const p3 = await browser.newPage({ viewport: { width: 420, height: 820 }, deviceScaleFactor: 1, permissions: ['microphone'] });
+  await p3.addInitScript(fakeRecogniser);
+  await p3.goto(url + (url.includes('?') ? '&' : '?') + 'ondevice=no');
+  await p3.waitForSelector('#wake:not([hidden])', { timeout: 120000 });
+  await p3.click('#wake');
+  await p3.waitForTimeout(3000);
+  const st = await p3.evaluate(() => ({ rec: !!window.__rec, mode: window.__reverie.voice.mode, problem: window.__reverie.voice.problem }));
+  if (!st.rec && st.mode !== 'chrome') ok(`no cloud recogniser when Chrome has none on the device (${st.mode || st.problem})`); else fail('a browser recogniser started without the device flag: ' + JSON.stringify(st));
+  await p3.close();
+}
 
 if (errors.length) fail('page errors: ' + errors.join(' | '));
 const timing = logs.filter(l => /taken .* first words/.test(l));
