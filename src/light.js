@@ -76,7 +76,9 @@ export function lightRoom(v, creature, roomBox) {
 
   // Live ray-traced bounce light (GI) across the room on WebGPU, with baked bounce & room probe as WebGL fallback,
   // plus soft contact shadows under its feet.
-  v.liveBounce = { kind: 'traced', box: roomBox, spacing: .65 };
+  // (fallback: where rays aren't traced (phones, a browser without them) the screen's own bounce light stands in on
+  // high and ultra, as it always did: it is the rug's warm glow on Reverie's belly. Never both at once.)
+  v.liveBounce = { kind: 'traced', box: roomBox, spacing: .65, fallback: 'screen' };
   const bounce = v.bounce(roomBox, { spacing: .8, bounces: 2, size: 8 });
   const reflections = v.room(roomBox, { strength: .88 });
   v.contact({ y: .026, size: 3, darkness: .9, opacity: .42, height: .7 });
@@ -93,6 +95,8 @@ export function lightRoom(v, creature, roomBox) {
     lamp,
     /** 0..1 night amount set by daylight.js, used to fade in the warm front prop-fill lamp. */
     night: 0,
+    /** 0..1 how far a cosy evening has turned the night light down (daylight.js, from evening.js). */
+    cosy: 0,
     /** How much of its core's light reaches the room (daylight.js turns it down at night, so the rug isn't orange). */
     coreK: 1,
     /** 0..1, set each frame while it dances (music.js): the core's light and the shelf lights swell on the beat. */
@@ -109,7 +113,7 @@ export function lightRoom(v, creature, roomBox) {
       leftLamp.reach = Math.max(1.4, lamp.reach * .75);
       if (this.night > .05) {
         propFill.x = at.x - .3; propFill.z = at.z + 1.35;
-        propFill.i = 1.35 * this.night;
+        propFill.i = 1.35 * this.night * (1 - .5 * this.cosy);   // (lower on a cosy evening, daylight.js dim)
         lampsNight[0] = mainLamp;
         v.placeLamps(lampsNight, 0, .4, 0, t);
       } else {

@@ -99,8 +99,8 @@ export function makeFloorMirror({ brassMat, woodMat, x = -1.05, z = -.42, ry = .
   // Which way the glass reflects, decided once frames are drawing: 'traced' while the engine ray traces it; 'planar'
   // (for good) where it doesn't. HD.info.refl says what the last frame did; tracesHere() is the engine's own test for
   // whether it will (hd3d.js traceWanted, less the steering list), so a phone goes planar at once, not after a wait.
-  let state = 'init', HD = null, frames = 0;   // 'init' | 'loading' | 'wait' | 'traced' | 'planar'
-  const WAIT = 600, LOST = 90;   // (frames: for the tracing part to load and build its copy; traced frames missed before giving up)
+  let state = 'init', HD = null, frames = 0, dry = 0;   // 'init' | 'loading' | 'wait' | 'traced' | 'planar'
+  const WAIT = 600, LOST = 90, DRY = 120;   // (frames: for the tracing part to load and build its copy; traced frames missed before giving up; frames with no reflections)
   const tracesHere = () => HD.traced !== false && traceMay(HD.traced === true) && (HD.traced === true || phoneClass() === 'top' && (computer() || HD.tracePhones));
   function upgrade(v) {
     if (!v?.drew || state === 'loading' || state === 'planar') return;
@@ -116,8 +116,9 @@ export function makeFloorMirror({ brassMat, woodMat, x = -1.05, z = -.42, ry = .
     const traced = HD.info.refl === 'traced';
     if (state === 'wait') {
       if (traced) { state = 'traced'; frames = 0; }
-      // (no tracing here, or no reflections at all on this tier: HD.info.refl '')
-      else if (HD.info.backend !== 'webgpu' || !tracesHere() || !HD.info.refl || ++frames > WAIT) planar(v);
+      // (no tracing here, or a while with no reflections at all on this tier: HD.info.refl ''. The glass keeps
+      // gsReflect true until then: the engine runs reflections only while something shiny is marked)
+      else if (HD.info.backend !== 'webgpu' || !tracesHere() || (HD.info.refl ? 0 : ++dry) > DRY || ++frames > WAIT) planar(v);
     } else if (state === 'traced') {
       frames = traced ? 0 : frames + 1;
       if (frames > LOST) planar(v);   // (the tier dropped below high, or the chip lost its tracing: a mirror still)

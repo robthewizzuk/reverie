@@ -102,7 +102,7 @@ function plan(body) {
   let m0;
   // (a video on: the line about it rides at the top of what they said)
   const watching = /^\[watching[^\n]*\n/.exec(saidOf(u).replace(/^\[[a-z ]+[,:][^\]]*\]\s*/, ''))?.[0] || '';
-  const said = saidOf(u).replace(/^(\[[a-z ]+[,:][^\]]*\]\s*)?\[watching[^\n]*\n/, '$1').replace(/^\[[a-z ]+[,:][^\]]*\]\s*/, '').toLowerCase().replace(/^(\[(pet|mood|game|garden|achievement|morning|story)\][^\n]*\n+)+(?=\S)/, '');
+  const said = saidOf(u).replace(/^(\[[a-z ]+[,:][^\]]*\]\s*)?\[watching[^\n]*\n/, '$1').replace(/^\[[a-z ]+[,:][^\]]*\]\s*/, '').toLowerCase().replace(/^(\[(pet|mood|game|garden|achievement|morning|story|evening)\][^\n]*\n+)+(?=\S)/, '');
   if ((m0 = /^tell me a (bedtime )?story/.exec(said))) return { text: m0[1] ? 'Snuggle up.' : 'Ooh, story time!', tools: [['story', { action: 'start', title: 'Pip and the Moon', theme: 'a little dragon', prop: 'a tall stone tower', ...(m0[1] ? { calm: true } : {}) }]] };
   if ((m0 = /^\[story\] they tapped a choice: "(.+?)"/.exec(said))) return { text: 'Off they go!', tools: [['story', { action: 'scene', beat: m0[1], time: 'dawn' }]] };
   if (/^\[story\] they tapped (.+) on the stage/.test(said)) return { text: 'Hee hee, that tickles!', tools: [] };
@@ -192,6 +192,14 @@ function plan(body) {
   if ((m = /(?:get|make) (?:me )?an? (?:pet )?(\w+)(?: called (\w+))?/.exec(said)) && /pet|called/.test(said)) return { text: 'A pet! Hold on.', tools: [['pet', { action: 'make', animal: m[1], ...(m[2] ? { name: m[2] } : {}) }]] };
   if ((m = /^(?:train|teach) (?:the )?pet (sit|jump|spin|come|sleep|play_dead|zoomies|dance)/.exec(said))) return { text: 'Lesson time!', tools: [['pet', { action: 'train', trick: m[1] }]] };
   if ((m = /^pet (sit|jump|spin|come|sleep|play_dead|zoomies|dance)/.exec(said))) return { text: 'Watch this.', tools: [['pet', { action: 'trick', trick: m[1] }]] };
+  // building together: "let's build a house from a wooden crate", "add a red roof on top full", "add a chimney on top of the roof right"
+  if ((m = /^let'?s build (.+?) (?:from|with|on) (an? .+)$/.exec(said))) return { text: 'Ooh, a building project!', tools: [['build', { action: 'start', name: m[1], part: m[2] }]] };
+  if ((m = /^add (an? .+?) (on top|on the front|on the back|on the left|on the right|underneath)(?: of the (\w+))?((?: (?:low|high|left|right|middle|front|back))*)(?: (tiny|small|medium|large|full))?$/.exec(said))) {
+    const where = { 'on top': 'top', 'on the front': 'front', 'on the back': 'back', 'on the left': 'left', 'on the right': 'right', underneath: 'under' }[m[2]];
+    return { text: 'Snap, on it goes!', tools: [['build', { action: 'add', part: m[1], where, ...(m[3] ? { on: m[3] } : {}), ...(m[4]?.trim() ? { spot: m[4].trim() } : {}), ...(m[5] ? { size: m[5] } : {}) }]] };
+  }
+  if (/^take (?:that|the last) (?:part|bit) off/.test(said)) return { text: 'Pop, off it comes.', tools: [['build', { action: 'undo' }]] };
+  if ((m = /^call it (.+)/.exec(said))) return { text: 'What a name!', tools: [['build', { action: 'name', name: m[1] }]] };
   const SPOT = /(by the window|on the windowsill|on the workbench|on the shelf|on the rug|left of you|right of you|in front of you|back left corner|by the barrel|front left|front right|your hands|away)/;
   if ((m = /make (?:me )?(an? .+?) and put it (.+)/.exec(said))) return { text: 'Coming right up, and I know just where.', tools: [['place', { item: m[1], spot: SPOT.exec(m[2])?.[1] || m[2] }]] };
   if ((m = /^put it (.+)/.exec(said))) return { text: 'Hup, over we go.', tools: [['place', { item: 'it', spot: SPOT.exec(m[1])?.[1] || m[1] }]] };
@@ -211,10 +219,12 @@ function plan(body) {
   if (/normal voice/.test(said)) return { text: 'Back to me.', tools: [['voice', { reset: true }]] };
   if (/purple|colou?r/.test(said)) return { text: 'Ooh, a new look.', tools: [['colours', { body: '#c8b4ee', glow: '#30a0ff' }]] };
   if (/throw|toss/.test(said)) return { text: 'Catch!', tools: [['toss', {}]] };
+  if (/rain sounds|bedtime rain/.test(said)) return { text: 'Here comes the rain.', tools: [['bedtime', { what: 'rain' }]] };
+  if (/^\[evening\] they tapped bedtime story/.test(said)) return { text: 'Once upon a time, a sleepy little cloud.', tools: [['story', { action: 'start', title: 'The Sleepy Cloud', time: 'night' }]] };
   if (/weather|rain|sunny/.test(said)) return { text: 'Let me peek outside.', tools: [['weather', {}]] };
   if (/clear|tidy/.test(said)) return { text: 'Poof, all gone.', tools: [['clear', {}]] };
   if (/think|why|how does/.test(said)) return { text: 'Ooh, let me think about that one.', tools: [['think_harder', {}]] };
-  if (/^\[(pet|mood|game|achievement)\]/.test(said)) return { text: 'Aww.', tools: [] };
+  if (/^\[(pet|mood|game|achievement|evening)\]/.test(said)) return { text: 'Aww.', tools: [] };
   return { text: 'Hello! I am a little test version of me. Ask me to make you something.', tools: [['act', { gesture: 'wave', mood: 'happy' }]] };
 }
 

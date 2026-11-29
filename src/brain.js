@@ -155,6 +155,8 @@ const saidByThem = m => m.role === 'user' && (typeof m.content === 'string' || (
 function checkInput(name, input) {
   if (!input || typeof input !== 'object') return 'no input';
   if ((name === 'make' || name === 'change') && (typeof input.words !== 'string' || !input.words.trim())) return 'words must be text';
+  if (name === 'build' && (!['start', 'add', 'undo', 'remove', 'name'].includes(input.action ?? 'add') || ['part', 'where', 'on', 'spot', 'size', 'facing', 'name'].some(k => input[k] != null && typeof input[k] !== 'string'))) return 'action must be start, add, undo, remove or name, and the rest text';
+  if (name === 'build' && (input.action ?? 'add') === 'add' && !String(input.part || '').trim()) return 'add needs a part';
   if (name === 'weather' && input.place != null && typeof input.place !== 'string') return 'place must be text';
   if (name === 'voice' && input.name != null && typeof input.name !== 'string') return 'name must be text';
   if (name === 'voice' && ['size', 'lively', 'pitch', 'speed'].some(k => input[k] != null && typeof input[k] !== 'number')) return 'size, lively, pitch and speed must be numbers';
@@ -189,6 +191,7 @@ function checkInput(name, input) {
   if (name === 'jam' && (!['start', 'change', 'pad', 'stop'].includes(input.action) || ['style', 'mood', 'pad'].some(k => input[k] != null && typeof input[k] !== 'string') || (input.bpm != null && typeof input.bpm !== 'number'))) return 'action must be start, change, pad or stop, bpm a number, the rest text';
   if (name === 'radio' && (!['play', 'preset', 'mix', 'stop', 'next', 'volume', 'list'].includes(input.action) || ['station', 'preset', 'binaural_mode'].some(k => input[k] != null && typeof input[k] !== 'string') || (input.level != null && typeof input.level !== 'number')
     || (input.layers != null && (typeof input.layers !== 'object' || Array.isArray(input.layers) || Object.values(input.layers).some(x => typeof x !== 'number'))))) return 'action must be play, preset, mix, stop, next, volume or list, level a number, layers numbers from 0 to 100, the rest text';
+  if (name === 'bedtime' && !['rain', 'stop', 'offer'].includes(input.what)) return 'what must be rain, stop or offer';
   if (name === 'theme' && (!['apply', 'save', 'delete', 'list'].includes(input.action) || (input.name != null && typeof input.name !== 'string'))) return 'action must be apply, save, delete or list, name text';
   if (name === 'focus' && (!['start', 'break', 'pause', 'resume', 'stop', 'status'].includes(input.action) || ['label', 'radio'].some(k => input[k] != null && typeof input[k] !== 'string') || (input.minutes != null && typeof input.minutes !== 'number'))) return 'action must be start, break, pause, resume, stop or status, minutes a number, the rest text';
   return null;
@@ -255,7 +258,7 @@ export function makeBrain({ world, onCaption = () => {}, onStatus = () => {}, on
       ? { text: 'You are already thinking harder. Answer the question now.', error: true }
       : { text: 'Handed over to deeper thinking. You are now thinking harder about this question: answer it now, and do not call think_harder again.', deep: true });
     // (no words on screen while it works, such as "crafting…": there is no "thinking…" line; the bubble shows when it speaks)
-    const fn = { make: () => world.make(input.words), change: () => world.change(input.words), toss: () => world.toss(), weather: () => weather(input.place), clear: () => world.clear({ room: !!input.room }), place: () => /^undo$/i.test(String(input.spot || '').trim()) ? world.undoRoom() : world.place(input), room_colours: () => input.undo ? world.undoRoom() : world.recolourRoom(input), act: () => world.act(input.gesture, input.mood), voice: async () => { const r = setVoice(input), d = r.error ? '' : world.dressFor?.(voiceNow().name) || ''; return d ? { ...r, text: `${r.text} ${d}` } : r; }, wear: () => world.wear(input), colours: () => world.recolour(input),
+    const fn = { make: () => world.make(input.words), change: () => world.change(input.words), toss: () => world.toss(), weather: () => weather(input.place), clear: () => world.clear({ room: !!input.room }), build: () => world.build(input), place: () => /^undo$/i.test(String(input.spot || '').trim()) ? world.undoRoom() : world.place(input), room_colours: () => input.undo ? world.undoRoom() : world.recolourRoom(input), act: () => world.act(input.gesture, input.mood), voice: async () => { const r = setVoice(input), d = r.error ? '' : world.dressFor?.(voiceNow().name) || ''; return d ? { ...r, text: `${r.text} ${d}` } : r; }, wear: () => world.wear(input), colours: () => world.recolour(input),
       play: () => world.play(input.game, { level: input.level, mode: input.mode }), game_move: () => world.game ? world.game.command(input.move) : Promise.resolve('No game is being played.'), stop_game: () => world.stopGame(),
       roll: () => world.roll(input.dice || '1d6'), pet: () => world.pet(input), ...Object.fromEntries(Object.entries(extra).map(([k, f]) => [k, () => f(input)])) }[name];
     if (!fn) return Promise.resolve({ text: `There is no tool called ${name}.`, error: true });
