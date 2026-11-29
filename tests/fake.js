@@ -177,6 +177,14 @@ function plan(body) {
   if (/^\[garden\]/.test(said)) return { text: 'Look at them grow!', tools: [] };
   if ((m = /(?:get|make) (?:me )?an? (?:pet )?(\w+)(?: called (\w+))?/.exec(said)) && /pet|called/.test(said)) return { text: 'A pet! Hold on.', tools: [['pet', { action: 'make', animal: m[1], ...(m[2] ? { name: m[2] } : {}) }]] };
   if ((m = /^pet (sit|jump|spin|come|sleep|play_dead|zoomies|dance)/.exec(said))) return { text: 'Watch this.', tools: [['pet', { action: 'trick', trick: m[1] }]] };
+  // building together: "let's build a house from a wooden crate", "add a red roof on top full", "add a chimney on top of the roof right"
+  if ((m = /^let'?s build (.+?) (?:from|with|on) (an? .+)$/.exec(said))) return { text: 'Ooh, a building project!', tools: [['build', { action: 'start', name: m[1], part: m[2] }]] };
+  if ((m = /^add (an? .+?) (on top|on the front|on the back|on the left|on the right|underneath)(?: of the (\w+))?((?: (?:low|high|left|right|middle|front|back))*)(?: (tiny|small|medium|large|full))?$/.exec(said))) {
+    const where = { 'on top': 'top', 'on the front': 'front', 'on the back': 'back', 'on the left': 'left', 'on the right': 'right', underneath: 'under' }[m[2]];
+    return { text: 'Snap, on it goes!', tools: [['build', { action: 'add', part: m[1], where, ...(m[3] ? { on: m[3] } : {}), ...(m[4]?.trim() ? { spot: m[4].trim() } : {}), ...(m[5] ? { size: m[5] } : {}) }]] };
+  }
+  if (/^take (?:that|the last) (?:part|bit) off/.test(said)) return { text: 'Pop, off it comes.', tools: [['build', { action: 'undo' }]] };
+  if ((m = /^call it (.+)/.exec(said))) return { text: 'What a name!', tools: [['build', { action: 'name', name: m[1] }]] };
   const SPOT = /(by the window|on the windowsill|on the workbench|on the shelf|on the rug|left of you|right of you|in front of you|back left corner|by the barrel|front left|front right|your hands|away)/;
   if ((m = /make (?:me )?(an? .+?) and put it (.+)/.exec(said))) return { text: 'Coming right up, and I know just where.', tools: [['place', { item: m[1], spot: SPOT.exec(m[2])?.[1] || m[2] }]] };
   if ((m = /^put it (.+)/.exec(said))) return { text: 'Hup, over we go.', tools: [['place', { item: 'it', spot: SPOT.exec(m[1])?.[1] || m[1] }]] };

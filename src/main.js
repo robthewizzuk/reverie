@@ -70,7 +70,7 @@ const achievements = makeAchievements();
 const today = { surprise: null, holding: null, funDay: funDay() };
 let overnight = Promise.resolve();
 // which kind of fun each of Claude's tools is, for its mood (mood.js FUN)
-const FUN_OF = { make: 'make', change: 'change', toss: 'toss', place: 'place', room_colours: 'room', colours: 'colours', roll: 'roll', doodle: 'doodle', play: 'game', game_move: 'move', voice: 'voice', show: 'show', smash: 'smash', effect: 'effect', music: 'music', dance: 'dance', teach: 'game', wear: 'wear', watch: 'watch', karaoke: 'game', garden: 'plant', aquarium: 'aquarium', capsule: 'capsule', story: 'story', jam: 'jam', radio: 'radio', theme: 'theme', focus: 'focus' };
+const FUN_OF = { make: 'make', build: 'make', change: 'change', toss: 'toss', place: 'place', room_colours: 'room', colours: 'colours', roll: 'roll', doodle: 'doodle', play: 'game', game_move: 'move', voice: 'voice', show: 'show', smash: 'smash', effect: 'effect', music: 'music', dance: 'dance', teach: 'game', wear: 'wear', watch: 'watch', karaoke: 'game', garden: 'plant', aquarium: 'aquarium', capsule: 'capsule', story: 'story', jam: 'jam', radio: 'radio', theme: 'theme', focus: 'focus' };
 
 // What the engine's speed kit is told is being played, so the 3D view paces and tunes itself as it does for a Next Gen
 // game in the app: 60 frames a second on a phone or a laptop's browser (not every refresh of a 120 Hz screen, which is
@@ -542,6 +542,7 @@ function lessonsHtml(book) {
 function noted(name, input, r) {
   if (r?.error) return;
   if ((name === 'make' || name === 'change') && /^(Made|Changed)/.test(r.text) && world.held) memory.note('made', { what: world.held.short || input.words });
+  else if (name === 'build' && /^Added/.test(r.text) && world.held?.parts?.length === 2) memory.note('made', { what: `${world.held.short}, built together from parts` });
   else if (name === 'roll') memory.note('roll');
 }
 
@@ -554,6 +555,7 @@ function earned(name, input = {}, r) {
   const A = achievements;
   if ((name === 'make' || name === 'change') && /^(Made|Changed)/.test(text)) A.track('make');
   else if (name === 'place' && /^Carried/.test(text)) A.track('place');
+  else if (name === 'build' && /^Added/.test(text)) { A.track('build_part'); const n = +(/built from (\d+) parts/.exec(text)?.[1] || 0); A.track('build_size', { best: n }); }
   else if (name === 'room_colours') A.track('paint');
   else if (name === 'colours') A.track('colours');
   else if (name === 'roll') A.track('roll');

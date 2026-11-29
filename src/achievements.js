@@ -46,6 +46,8 @@ export const ACHIEVEMENTS = [
   A('make_1', 'Abracadabra', 'had Reverie magic something up', 'making', 'bronze', ['count', 'make', 1]),
   A('make_10', 'Prop factory', 'had ten things made', 'making', 'silver', ['count', 'make', 10]),
   A('make_50', 'Master maker', 'had fifty things made', 'making', 'gold', ['count', 'make', 50]),
+  A('build_2', 'Builder', 'built something from parts with Reverie', 'making', 'bronze', ['best', 'build_size', 2]),
+  A('build_6', 'Architect', 'built something from six parts or more', 'making', 'gold', ['best', 'build_size', 6]),
   A('doodle_1', 'Drawn to life', 'turned a drawing into a real thing', 'making', 'bronze', ['count', 'doodle', 1]),
   A('doodle_10', 'Sketchbook', 'turned ten drawings into real things', 'making', 'gold', ['count', 'doodle', 10]),
   A('show_1', 'Show and tell', 'showed Reverie something on the camera', 'making', 'bronze', ['count', 'show', 1]),
