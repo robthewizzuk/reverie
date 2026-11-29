@@ -274,6 +274,17 @@ const ok = (cond, msg) => { if (!cond) fail(msg); };
   let steel = 0, n = 0;
   for (let r = 0; r < 256; r += 8) for (let g = 0; g < 256; g += 8) for (let b = 0; b < 256; b += 8, n++) if (colourName('#' + [r, g, b].map(v => v.toString(16).padStart(2, '0')).join('')) === 'steel blue') steel++;
   ok(steel / n < .03, `steel blue is a small part of all colours: ${(steel / n * 100).toFixed(1)}%`);
+  // Rob, 2026-11-29: "fire truck is a fire truck, so not reflected is confusing". A vehicle's style is part of what it is.
+  const truck = group({ domain: 'vehicle', kind: 'truck', options: { style: 'fire' } }, box(6, 2.5, 2.4, mat('#b51f18')));
+  const dt = describe(truck, 'a fire truck'), dtr = describe(truck, 'a fire truck', { read: { thing: 'fire truck', sure: true, swaps: [], unknown: [] } });
+  ok(/fire engine/.test(dt.short) && !/Not reflected|nearest/.test(dt.text + dtr.text), 'a fire truck is a fire engine, nothing missing: ' + dt.text + ' / ' + dtr.text);
+  // what was made is not what was asked for: said plainly
+  const golem = describe(group({ domain: 'sculpt', look: 'golem', as: 'golem' }, box(1, 2, 1, mat('#8a8780'))), 'a robot', { read: { thing: 'robot', sure: true, swaps: [], unknown: [] } });
+  ok(/asked for a robot; the 3D model is a golem/.test(golem.text), 'a robot made as a golem says so: ' + golem.text);
+  const unicorn = describe(group({ domain: 'creature', kind: 'horse' }, box(2, 1.6, .6, mat('#f0f0ec'))), 'a unicorn', { read: { thing: 'unicorn', sure: true, swaps: [], unknown: [] } });
+  ok(/asked for a unicorn; the 3D model is a horse/.test(unicorn.text), 'a unicorn made as a horse says so: ' + unicorn.text);
+  const chest = describe(group({ thing: 'chest', kind: 'chest' }, box(1, .6, .6, mat('#7a5030'))), 'a treasure chest', { read: { thing: 'treasure chest', sure: true, swaps: [], unknown: [] } });
+  ok(!/asked for|Not reflected/.test(chest.text), 'a treasure chest is a chest: ' + chest.text);
   console.log('describe: ok');
 }
 

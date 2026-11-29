@@ -359,7 +359,17 @@ const askedNoun = asked => {
   return ws.at(-1) || '';
 };
 
+// a vehicle's style and kind as people say it (the 3D maker's own labels): a fire truck is a fire engine, not "a truck"
+const VEHICLE_LABEL = {
+  'car:taxi': 'taxi', 'car:jeep': 'jeep', 'car:van': 'van', 'car:pickup': 'pickup truck', 'car:ambulance': 'ambulance', 'car:sports': 'sports car',
+  'car:hatch': 'hatchback', 'car:estate': 'estate car', 'car:saloon': 'saloon car', 'truck:fire': 'fire engine', 'truck:flat': 'flatbed truck',
+  'truck:tanker': 'tanker truck', 'bus:double': 'double-decker bus', 'bike:scooter': 'scooter', 'bike:dirt': 'dirt bike', 'bike:road': 'motorbike',
+  'bike:sport': 'sports bike', 'boat:rowboat': 'rowing boat', 'boat:motor': 'motorboat', 'plane:biplane': 'biplane', 'plane:jet': 'jet',
+  'plane:prop': 'propeller plane', 'helicopter:medic': 'air ambulance',
+};
 const kindOf = (spec, asked = '') => {
+  const style = spec.domain === 'vehicle' && typeof spec.options?.style === 'string' ? spec.options.style : '';
+  if (style && typeof spec.kind === 'string') return VEHICLE_LABEL[`${spec.kind}:${style}`] || `${style} ${spec.kind}`;
   const raw = [spec.thing, spec.name, spec.kind, spec.as, spec.look]
     .map(v => typeof v === 'string' ? v.replace(/^\w+:/, '').trim() : '')
     .filter(Boolean);
@@ -412,17 +422,26 @@ export function describe(thing, words, { size = null, read = null, asked = words
   if (parts.length) text += ` Visible parts: ${parts.join(', ')}.`;
   if (meshInfo.shape) text += ` Shape: ${meshInfo.shape}.`;
 
-  // Words of the request that genuinely did not come through
-  const shown = [
-    text,
-    spec.domain || '', spec.family || '', style,
-    ...(read?.swaps || []).map(s => `${s.word} ${s.as}`),
-  ].join(' ').toLowerCase();
-  const STOP = new Set(['a', 'an', 'the', 'of', 'made', 'with', 'and', 'on', 'in', 'some', 'it', 'its', 'me', 'my', 'make', 'out', 'very', 'really', 'little', 'big', 'small', 'tiny', 'huge', 'giant', 'bigger', 'smaller', 'cute', 'nice', 'cool', 'two', 'three', 'four', 'five']);
-  const stems = x => [x, x.replace(/s$/, ''), x.replace(/es$/, ''), x.replace(/en$/, ''), x.replace(/ed$/, ''), x.replace(/ing$/, ''), x.replace(/(.)\1?y$/, '$1')].filter(y => y.length > 2);
-  const missing = String(asked || '').toLowerCase().replace(/[^a-z' ]+/g, ' ').split(/\s+/).filter(x => x && !STOP.has(x) && !stems(x).some(y => shown.includes(y)));
-  if (missing.length) text += ` Not reflected in the 3D model: ${missing.join(', ')}.`;
-  const unknown = (read?.unknown || []).filter(x => String(asked || '').toLowerCase().includes(String(x).toLowerCase()));
-  if (unknown.length) text += ` The 3D maker did not know: ${unknown.join(', ')}.`;
+  // What did not come through, from the 3D maker's own reading of the words (read: generate.understood) when there is
+  // one: a word it did not know, or made something else for. And the thing itself, when what was made is not what was
+  // asked for ('a robot' made as a stone golem, 'a unicorn' as a horse). A word that is only another name for what was
+  // made is not missing: a fire truck is a fire engine, a treasure chest a chest, a sailing ship a pirate ship.
+  const said = String(asked || '').toLowerCase();
+  const an = x => (/^[aeiou]/i.test(x) && !/^(uni|use|eu|one)/i.test(x) ? 'an ' : 'a ') + x;
+  if (read) {
+    const swapped = (read.swaps || []).filter(x => (x.guess || x.standIn || x.later) && said.includes(String(x.word).toLowerCase()) && x.as && x.as !== x.word);
+    const unknown = (read.unknown || []).filter(x => said.includes(String(x).toLowerCase()));
+    if (swapped.length) text += ` The 3D maker could not make ${swapped.map(x => `"${x.word}" and made ${an(x.as)} instead`).join('; ')}.`;
+    if (unknown.length) text += ` The 3D maker did not know the word${unknown.length > 1 ? 's' : ''}: ${unknown.join(', ')}.`;
+  }
+  const wanted = String(read?.thing || askedNoun(asked) || '').toLowerCase().trim();
+  if (wanted && !(read?.unknown || []).some(x => wanted.includes(String(x).toLowerCase()))) {
+    const made = [kind, spec.kind, spec.thing, spec.as, spec.look, spec.name].filter(x => typeof x === 'string').join(' ').toLowerCase();
+    const stems = x => [x, x.replace(/e?s$/, ''), x.replace(/ies$/, 'y')].filter(y => y.length > 2);
+    const words = wanted.split(/[^a-z]+/).filter(w => w.length > 2);
+    const madeWords = made.split(/[^a-z]+/).filter(w => w.length > 2);
+    const overlap = words.some(w => stems(w).some(y => made.includes(y))) || madeWords.some(w => wanted.includes(w.replace(/e?s$/, '')));
+    if (words.length && !overlap) text += ` It was asked for ${an(wanted)}; the 3D model is ${an(kind)}, the nearest thing the maker can build.`;
+  }
   return { short, text };
 }
