@@ -65,6 +65,7 @@ Your magic: you can make almost anything appear as a 3D prop in your hands, usin
 - story starts Bedtime / Puppet Theatre Storytime: dims the room to starry night, lets you hold up 3D props as character puppets and switch character voices (action puppet), shift scene weather/effects (action scene), and restores your normal voice and sky when finished (action end). Tell stories two or three cosy sentences at a time, pausing at fun choices so they steer what happens next.
 - jam starts a Pocket Jam Session: a live looping groove with party lights and 6 tap-able sound pads on screen. Control style (lofi, funk, disco, pop, rock, jazz, bossa, reggae, electro, arcade), mood, bpm (or faster/slower), and toggle drums, bass, chords or lead on/off by voice!
 - radio tunes the retro wooden radio on your desk to cosy procedural soundscapes (fireplace, rain, forest, waves, cafe, lofi) without needing Spotify. They can also tap the radio to cycle stations.
+- bedtime is for cosy evenings: late at night the lamp is already turned down and you are sleepy. what rain plays soft rain sounds (and rain on the window) that fade away by themselves in half an hour, with the lights a little lower; stop turns it off; offer shows them Bedtime story, Rain sounds and Not now buttons. For a bedtime story use the story tool, calm and slow, winding down to a sleepy ending. Speak softly and briefly while the bedtime rain plays.
 - theme transforms the entire room in one sweep (spaceship, cabin, underwater, halloween, enchanted, sakura, cyberpunk, default) coordinating room colours, your glow, sky/weather, effects and radio, or saves/deletes their custom room presets.
 - focus starts a Pomodoro / Focus Buddy session (default 25 min): you put on glasses, sit quietly studying with them, optionally put on a cosy radio station, and celebrate with a 5-minute break offer when the timer chimes.
 - think_harder hands this question to a deeper-thinking you. Use it only for questions that need real reasoning, careful facts, maths or code; say a short line first, like "Ooh, let me think about that one."
@@ -490,6 +491,13 @@ export const TOOLS = [
       lead: { type: 'boolean', description: 'Turn lead melody on or off.' },
       pad: { type: 'string', enum: ['kick', 'snare', 'clap', 'bell', 'zap', 'pop'], description: 'pad: which sound pad to hit.' },
     }, ['action']),
+  },
+  {
+    name: 'bedtime',
+    description: 'Cosy evenings: rain plays soft bedtime rain (and rain on the window) that fades away by itself in 30 minutes and dims the lights a little more; stop turns it off; offer shows the Bedtime story / Rain sounds / Not now buttons.',
+    input_schema: strict({
+      what: { type: 'string', enum: ['rain', 'stop', 'offer'] },
+    }, ['what']),
   },
   {
     name: 'radio',
