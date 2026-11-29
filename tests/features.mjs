@@ -392,17 +392,13 @@ const ok = (cond, msg) => { if (!cond) fail(msg); };
   console.log('existing-systems: ok');
 }
 
-// 16. The engine's recogniser, tuned for Reverie: its words and what it mishears (the filterbank and decoding are the
-// engine's, tested there: scripts/kit-tests/hear-speech.mjs)
+// 16. What the browser's recogniser hears, tidied for Reverie: what it mishears here put right (listen.js norm)
 {
-  const { tidy, parseTokens, buildHotwordBoosts } = await import('../engine/src/kit/speech-fbank.js');
-  const { HOTWORDS, FIXES } = await import('../src/hearing-words.js');
-  ok(tidy('HEY REFEREE MAKE A LEG GO HOUSE', FIXES) === 'hey reverie make a lego house', 'Reverie fixes what the recogniser mishears');
-  ok(tidy('REFEREE PLAY CHESS', FIXES) === 'reverie play chess', 'its name at the start of a phrase');
-  const toks = parseTokens('<blk> 0\n\u2581MAKE 1\n\u2581A 2\n\u2581LEG 3\nO 4\n\u2581HOUSE 5\n\u2581REV 6\nERIE 7\n');
-  const boosts = buildHotwordBoosts(HOTWORDS, toks, 1.2);
-  ok(boosts.get(3) === 1.2 && boosts.get(6) === 1.2 && !boosts.has(2), 'Reverie words are favoured');
-  console.log('stt-fbank: ok');
+  const { norm } = await import('../src/listen.js');
+  ok(norm('Hey referee, make a leg go house!') === 'hey reverie make a lego house', 'Reverie fixes what the recogniser mishears');
+  ok(norm('Referee play chess') === 'reverie play chess', 'its name at the start of a phrase');
+  ok(norm('Hi everyone') === 'hi everyone' && norm('hey every one of you') === 'hey every one of you', 'ordinary words are left alone');
+  console.log('hearing-words: ok');
 }
 
 // 17. Keyless YouTube search (Innertube + ytInitialData fallback)
