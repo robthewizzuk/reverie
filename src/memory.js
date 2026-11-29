@@ -495,6 +495,10 @@ export function makeMemory({ store = globalThis.localStorage, clock = () => new 
   return api;
 }
 
+// Never in a backup, and never taken from one: sign-ins (Spotify's access and refresh tokens, and its client id, which
+// a crafted file could swap for another app's) and the helpers' live sessions, which belong to this browser only.
+const PRIVATE_KEY = k => /^reverie\.(spotify|helpers)(\.|$)/.test(k);
+
 /**
  * Exports all Reverie state stored in localStorage (`reverie.*` keys) as a portable JSON backup object.
  * Works with browser localStorage or a custom Map-like store in Node tests.
@@ -506,7 +510,7 @@ export function exportBackup(store = globalThis.localStorage) {
       ? Array.from({ length: store.length }, (_, i) => store.key(i))
       : Object.keys(store);
     for (const k of keys) {
-      if (typeof k === 'string' && k.startsWith('reverie.')) {
+      if (typeof k === 'string' && k.startsWith('reverie.') && !PRIVATE_KEY(k)) {
         const v = store.getItem(k);
         if (v != null) data[k] = v;
       }
@@ -527,7 +531,7 @@ export function importBackup(raw, store = globalThis.localStorage) {
   }
   let restored = 0;
   for (const [k, v] of Object.entries(obj.keys)) {
-    if (!k.startsWith('reverie.') || typeof v !== 'string') continue;
+    if (!k.startsWith('reverie.') || PRIVATE_KEY(k) || typeof v !== 'string') continue;
     try { store?.setItem(k, v); restored++; } catch { /* quota */ }
   }
   return { ok: true, restored };

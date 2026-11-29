@@ -116,6 +116,8 @@ export async function videoInfo(id, lang = 'en', fetcher = fetch) {
   } catch (e) { return { ...info, why: 'the captions could not be fetched' }; }
 }
 
+// YouTube's Restricted Mode, for the keyless searches (the Data API path uses safeSearch: 'strict')
+const RESTRICTED = 'PREF=f2=8000000';
 const WEB_CLIENT = { clientName: 'WEB', clientVersion: '2.20250214.00.00', hl: 'en', gl: 'GB' };
 
 /** Walks YouTube Innertube / ytInitialData JSON and pulls out playable videoRenderer items. */
@@ -188,12 +190,13 @@ export async function search(words, env = {}, fetcher = fetch) {
     } catch { /* fall through to keyless search */ }
   }
 
-  // 2. Keyless YouTube Innertube search (params EgIQAQ== filters strictly to videos)
+  // 2. Keyless YouTube Innertube search (params EgIQAQ== filters strictly to videos), with YouTube's Restricted Mode on
+  // (the keyless search has no safeSearch setting: enableSafetyMode and the f2=8000000 PREF cookie are Restricted Mode)
   try {
     const r = await fetcher('https://www.youtube.com/youtubei/v1/search?prettyPrint=false', {
       method: 'POST',
-      headers: { 'content-type': 'application/json', 'user-agent': WEB_UA, 'accept-language': 'en-GB,en;q=0.9' },
-      body: JSON.stringify({ context: { client: WEB_CLIENT }, query, params: 'EgIQAQ%3D%3D' }),
+      headers: { 'content-type': 'application/json', 'user-agent': WEB_UA, 'accept-language': 'en-GB,en;q=0.9', cookie: RESTRICTED },
+      body: JSON.stringify({ context: { client: WEB_CLIENT, user: { enableSafetyMode: true } }, query, params: 'EgIQAQ%3D%3D' }),
     });
     if (r.ok) {
       const results = extractSearchResults(await r.json(), 6);
@@ -204,7 +207,7 @@ export async function search(words, env = {}, fetcher = fetch) {
   // 3. Keyless YouTube search page fallback (ytInitialData)
   try {
     const u = `https://www.youtube.com/results?search_query=${encodeURIComponent(query)}&sp=EgIQAQ%253D%253D&hl=en`;
-    const r = await fetcher(u, { headers: { 'user-agent': WEB_UA, 'accept-language': 'en-GB,en;q=0.9' } });
+    const r = await fetcher(u, { headers: { 'user-agent': WEB_UA, 'accept-language': 'en-GB,en;q=0.9', cookie: RESTRICTED } });
     if (r.ok) {
       const html = await r.text();
       const data = extractJsonAfter(html, 'var ytInitialData = ') || extractJsonAfter(html, 'ytInitialData = ');

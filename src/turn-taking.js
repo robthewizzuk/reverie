@@ -15,13 +15,19 @@ const SNAPPY_CMD = /^\s*(yes|yeah|yep|no|nope|ok|okay|sure|stop|wait|hit|stand|h
 export function isBargeIn(rawText, h) {
   const t = String(rawText || '').trim();
   if (!t) return false;
-  if (BARGE_IN.test(t)) return true;
+  // a stop word counts only when it is theirs: the mic also hears Reverie, which says "wait", "actually" and its own
+  // name too, and on a laptop (no half-duplex mic) that would stop it mid-line. Without h (no echo check) it counts.
+  const m = t.match(BARGE_IN);
+  if (m && (!h || keyWords(m[0]).some(w => h.yours.includes(w)))) return true;
   if (!h) return false;
   // 2+ words that are 100% new (not Reverie's own echo)
   if (h.words.length >= 2 && h.yours.length === h.words.length) return true;
   // 3+ new words making up at least half of what was heard
   return h.yours.length >= 3 && h.yours.length / Math.max(1, h.words.length) >= .5;
 }
+
+/** The words of a stop phrase as brain.yours() counts them (lower case, 3 letters or more: "hold on" is "hold"). */
+const keyWords = s => s.toLowerCase().replace(/[^a-z ]+/g, ' ').split(/\s+/).filter(w => w.length > 2);
 
 /** True when the user just asked Reverie to stop talking (no need to send a new LLM turn). */
 export function isPureHush(rawText) {

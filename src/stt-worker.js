@@ -5,9 +5,12 @@ import * as ort from '../engine/node_modules/onnxruntime-web/dist/ort.wasm.min.m
 import { OnlineFbank, parseTokens, decodeBpe, buildHotwordBoosts, cleanTranscript } from './fbank.js';
 
 const CACHE_NAME = 'reverie-stt-v1';
-const ORT_WASM_CDN = 'https://cdn.jsdelivr.net/npm/onnxruntime-web@1.31.1/dist/';
-const VAD_URL = 'https://huggingface.co/onnx-community/silero-vad/resolve/main/onnx/model.onnx';
-const ZIP_BASE = 'https://huggingface.co/csukuangfj/sherpa-onnx-streaming-zipformer-en-20M-2023-02-17/resolve/main/';
+// (the wasm must be the same version as the onnxruntime-web bundled above: read from it, so an engine update can't split them)
+const ORT_WASM_CDN = `https://cdn.jsdelivr.net/npm/onnxruntime-web@${ort.env.versions?.web || '1.31.1'}/dist/`;
+// The models at fixed commits, not "main": a change upstream can't swap what runs on the mic without a change here
+// (silero-vad as of 2024-12-15, the 20M Zipformer as of 2023-09-10)
+const VAD_URL = 'https://huggingface.co/onnx-community/silero-vad/resolve/e71cae966052b992a7eca6b17738916ce0eca4ec/onnx/model.onnx';
+const ZIP_BASE = 'https://huggingface.co/csukuangfj/sherpa-onnx-streaming-zipformer-en-20M-2023-02-17/resolve/d42f2d9f7ca24806fb667456a18a9f1b60f70d16/';
 const MODEL_URLS = {
   vad: VAD_URL,
   encoder: ZIP_BASE + 'encoder-epoch-99-avg-1.int8.onnx',

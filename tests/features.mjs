@@ -15,6 +15,7 @@ import { makeFocusState, formatClock } from '../src/focus-state.js';
 import { makeTinyBrains } from '../src/tiny-brains.js';
 import { describe, colourName } from '../src/describe.js';
 import { isBargeIn, isPureHush, settleDelay } from '../src/turn-taking.js';
+import { gameResultOf } from '../src/game-results.js';
 import { makeMemory, exportBackup, importBackup } from '../src/memory.js';
 import { freePlace, FIXTURES } from '../src/room.js';
 import { SYSTEM, TOOLS } from '../server/persona.js';
@@ -268,7 +269,9 @@ const ok = (cond, msg) => { if (!cond) fail(msg); };
 {
   // Instant keyword barge-in even on 1 word
   ok(isBargeIn('stop', { words: ['stop'], yours: ['stop'] }), '1-word "stop" barges in');
-  ok(isBargeIn('wait', { words: ['wait'], yours: [] }), 'keyword "wait" barges in even if in echo');
+  ok(!isBargeIn('wait', { words: ['wait'], yours: [] }), 'its own "wait" coming back through the mic does not stop it');
+  ok(!isBargeIn('actually reverie', { words: ['actually', 'reverie'], yours: [] }), 'its own name and "actually" heard back do not stop it');
+  ok(isBargeIn('wait', null), 'with no echo check, "wait" barges in');
   ok(isBargeIn('hold on', { words: ['hold', 'on'], yours: ['hold', 'on'] }), '"hold on" barges in');
   // 2+ clean non-echo words barge in
   ok(isBargeIn('make tea', { words: ['make', 'tea'], yours: ['make', 'tea'] }), '2 clean non-echo words barge in');
@@ -316,11 +319,16 @@ const ok = (cond, msg) => { if (!cond) fail(msg); };
   // Backup export & restore
   store.setItem('reverie.test.extra', 'hello');
   store.setItem('other.key', 'ignore-me');
+  store.setItem('reverie.spotify', '{"access":"a","refresh":"r"}');
+  store.setItem('reverie.spotify.client', 'mine');
+  store.setItem('reverie.helpers', '[]');
   const snap = exportBackup(store);
   ok(snap.app === 'reverie' && snap.keys['reverie.test.extra'] === 'hello' && !snap.keys['other.key'], 'exportBackup snapshots only reverie.* keys');
+  ok(!Object.keys(snap.keys).some(k => /^reverie\.(spotify|helpers)/.test(k)), 'exportBackup leaves out sign-ins and helper sessions');
   bag.clear();
-  const res = importBackup(JSON.stringify(snap), store);
+  const res = importBackup(JSON.stringify({ ...snap, keys: { ...snap.keys, 'reverie.spotify.client': 'someone-else' } }), store);
   ok(res.ok && res.restored >= 2 && store.getItem('reverie.test.extra') === 'hello', 'importBackup restores saved keys');
+  ok(store.getItem('reverie.spotify.client') == null, 'importBackup never sets a Spotify sign-in or client id');
   mem.reload();
   ok(/Biscuit/.test(mem.summary()), 'memory.reload() reads restored diary');
   // Fixture-aware freePlace avoids desk aquarium/radio/lamp
@@ -406,4 +414,22 @@ const ok = (cond, msg) => { if (!cond) fail(msg); };
   console.log('workshop-upgrades: ok');
 }
 
+{
+  // the end of a round of the newer games, from the lines each game really says
+  const R = t => { const r = gameResultOf(t); return r && r.result; };
+  ok(R("[battleships] Direct hit at B4! You sank Reverie's Cruiser — fleet cleared, you win!") === 'won', 'battleships: they win');
+  ok(R('[battleships] Splash — miss at A1. Reverie fired at C3, sank your Tug, and won the battle!') === 'lost', 'battleships: Reverie wins');
+  ok(R('[battleships] Hit at B4! Reverie missed at A2.') === null, 'battleships: a move is not an end');
+  ok(R('[cards] You stood on 19. Reverie has 10♠ 7♥ (17). You win!') === 'won', 'blackjack: they win');
+  ok(R('[cards] You stood on 15. Reverie has 10♠ 9♥ (19). Reverie wins!') === 'lost', 'blackjack: Reverie wins');
+  ok(R('[cards] Drew K♣ (total 24, bust!).') === 'lost', 'blackjack: they bust');
+  ok(R('[cards] You stood on 18. Reverie has 10♠ 8♥ (18). A draw!') === 'drawn', 'blackjack: a draw');
+  ok(R('[cards] Next card is 4♦ — wrong guess! Streak ended at 2.') === 'lost', 'higher or lower: a wrong guess');
+  ok(R('[cards] Fortune card flipped — Future: The Star — new friendships and parties ahead.') === null, 'a fortune is not a draw (no "tie" inside words)');
+  ok(R('[words] CRANE — spot on! Solved in 3 guesses!') === 'won' && R('[words] Yes, E is in it — you solved APPLE!') === 'won', 'words: solved');
+  ok(R('[words] Not "Z" — all balloons popped! The word was APPLE.') === 'lost' && R("[words] PLANT wasn't it — out of guesses! The word was CRANE.") === 'lost', 'words: lost');
+  ok(R('[noughts] They won this round with three in a row! Score: they have 1, you have 0, 1 drawn.') === 'won', 'noughts: they win, even after a draw');
+  ok(R('[noughts] They put a cross top left. You put a nought centre. Board now: x. Their move. Score: they have 0, you have 0, 1 drawn.') === null, 'noughts: a move after a drawn round is not a draw');
+  console.log('game-results: ok');
+}
 console.log(process.exitCode ? 'features: failed' : 'features: all passed');
