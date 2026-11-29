@@ -94,9 +94,12 @@ export function makeRadio({ world, onNews = () => {} }) {
       return;
     }
     try {
-      const ctx = audio();
+      // (audio() gives the page's sound as { ctx, out }, not the AudioContext itself: taking it for the context
+      // threw on createGain and every station but lo-fi stayed silent. Playing through out keeps the volume,
+      // mute and the mic's echo canceller on the radio too, as the soundscapes do.)
+      const a = audio(), ctx = a?.ctx;
       if (!ctx) return;
-      const master = ctx.createGain(); master.gain.value = vol; master.connect(ctx.destination);
+      const master = ctx.createGain(); master.gain.value = vol; master.connect(a.out || ctx.destination);
       gainNode = master; nodes.push(master);
 
       const src = ctx.createBufferSource();
@@ -142,7 +145,7 @@ export function makeRadio({ world, onNews = () => {} }) {
           } catch { /* audio busy */ }
         }, 1200);
       }
-    } catch { /* headless / audio locked */ }
+    } catch (e) { console.warn('[radio] station failed to start', e); }
   }
 
   const mixer = makeSoundscapeMixer();
