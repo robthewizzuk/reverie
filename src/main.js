@@ -47,6 +47,7 @@ import { makeThemes } from './themes.js';
 import { makeFocus } from './focus.js';
 import { makeClock } from './clock.js';
 import { makeGuide } from './guide.js';
+import { makeMorning, isMorning } from './morning.js';
 
 const $ = s => document.querySelector(s);
 const stage = $('#stage'), canvas = $('#view'), ctx = canvas.getContext('2d');
@@ -58,6 +59,8 @@ const debug = new URLSearchParams(location.search).has('debug');
 let W = 0, H = 0, world, brain, body, voice, pad, diary, mood, show, shaker, music, helpers, wisps, google, timers, shop, trophies, garden, watch, karaoke, aquarium, capsules, storytime, jam, radio, themes, focus, clock, guide, last = 0, awake = false, captionT = 0, nextAt = 0;
 // its diary, kept in this browser (memory.js), and today's surprise (daily.js): { surprise, holding, funDay }
 const memory = makeMemory();
+// the morning hello (morning.js): a wave at the window light, then the briefing, with a Skip chip
+let morning = null;
 // what you are learning together (learn.js), kept beside the diary; the lessons write their days in the diary too
 const learning = makeLearning();
 useLearning(learning, { onDay: line => memory.note('day', { line }) });
@@ -417,6 +420,7 @@ async function boot() {
   world.onNews = (text, loud) => { gameNews(text); gameBadges(text); if (/^\[(chess|quiz|noughts|twenty|draw and guess|quest|lesson|escape|cards|words|battleships)/.test(text)) mood.fun(/checkmate|you win|you won|they won|last question|well played|right!|guessed it|treasure|you escaped|spot on|solved|fleet cleared/i.test(text) ? 'win' : 'move'); brain.notice(text, loud); };
   world.onSay = line => { if (brain.busy || brain.speaking) return false; brain.speak(line); return true; };
   world.pad = pad;
+  morning = makeMorning({ world, brain, stage });
   voice = new Listener({ onProblem: () => listeningOff(), onNote: debug ? line => { timing.textContent = 'mic: ' + line; } : null });
   // (which games they play most, for the diary's habits)
   const play0 = world.play.bind(world);
@@ -489,7 +493,12 @@ function wakeUp() {
   if (memory.birthdayToday() || [7, 30, 100].includes(memory.visits.streak) && visit.newDay) world.celebrate?.();
   // the browser's prompts, from this tap: the microphone, then where they are (for the weather and local things)
   const asked = startListening().finally(() => askPlace());
-  if (visit.newDay && !visit.first) dailyBriefing(visit, asked).catch(e => console.warn('[reverie] briefing', e));
+  if (visit.newDay && !visit.first) {
+    // (in the morning it goes to wave at the window light first; a Skip chip stays up until the briefing is said)
+    const am = isMorning();
+    morning.start({ walk: am });
+    dailyBriefing(visit, asked, am).catch(e => { morning.end(); console.warn('[reverie] briefing', e); });
+  }
 }
 
 /**
@@ -516,14 +525,17 @@ const googleDay = () => Promise.race([google.briefing().catch(() => ''), wait(40
 const wait = ms => new Promise(r => setTimeout(r, ms));
 
 /** The first visit of a day: the briefing, said by Claude after its hello (with the weather once the place is known). */
-async function dailyBriefing(visit, asked) {
+async function dailyBriefing(visit, asked, am = false) {
   await Promise.race([Promise.all([overnight, asked]), wait(7000)]);
   const [wx, day] = await Promise.all([Promise.race([weatherHere(), wait(4000).then(() => null)]), googleDay()]);
-  if (!today.surprise) return;
+  if (!today.surprise || morning.skipped) return morning.end();
   for (let i = 0; i < 40 && brain.busy; i++) await wait(500);   // (they got talking first: after that turn)
+  await Promise.race([morning.walked, wait(25000)]);   // (back from the window first)
+  if (morning.skipped) return;
+  morning.asking();
   memory.once('surprise');
   memory.note('day', { line: today.holding ? `found ${today.holding} waiting, and ${today.surprise.show}` : `the day's surprise was ${today.surprise.show}` });
-  brain.hear(briefingNote(memory, { weather: wx, surprise: today.surprise, firstToday: true, holding: today.holding, visit, google: day, capsules: capsules?.briefingLine() }), { at: performance.now(), news: true, keep: true });
+  brain.hear(briefingNote(memory, { weather: wx, surprise: today.surprise, firstToday: true, holding: today.holding, visit, google: day, capsules: capsules?.briefingLine(), morning: morning.note({ morning: am, garden: garden?.line() }) }), { at: performance.now(), news: true, keep: true });
 }
 
 /** The diary sheet's section on what you are learning together (learn.js): each subject, its words, and a ✕ for it. */
