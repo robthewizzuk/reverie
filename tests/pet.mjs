@@ -1,6 +1,6 @@
 // Moods and pets test: its mood rises with play and shows in its body, is told to Claude and kept after a reload; it
 // makes a pet (a fox called Pip) that pops out, wanders by itself, hops with hearts when tapped, chases a thrown prop,
-// does a trick, and is still there, by name, after a reload. Pictures in tests/out/.
+// muddles a trick it has not learned, learns jump in lessons with treats over two days, and is still there, by name, after a reload. Pictures in tests/out/.
 //   REVERIE_FAKE=1 npm run dev -- --port 5179   then   node tests/pet.mjs [url]
 import { createRequire } from 'node:module';
 const { chromium } = createRequire(import.meta.url)('playwright');
@@ -102,12 +102,55 @@ console.log('reached it, and the ball went from', JSON.stringify(ball0), 'to', J
 if (!booped) fail('the pet never reached the ball');
 await page.screenshot({ path: 'tests/out/pet-4-chase.png' });
 
-// 6. a trick
+// 6. tricks: it knows sit; a trick it hasn't learned makes it look puzzled
+await say('pet sit');
+const sat = await R(() => ({ mode: window.__reverie.world.keeper.mode, trick: window.__reverie.world.keeper.trick }));
+console.log('sit (known from the start):', JSON.stringify(sat));
+if (sat.mode !== 'trick' || sat.trick !== 'sit') fail('sit did not start');
+await run(5);
 await say('pet play_dead');
-const trick = await R(() => ({ mode: window.__reverie.world.keeper.mode, trick: window.__reverie.world.keeper.trick }));
-console.log('trick:', JSON.stringify(trick));
-if (trick.mode !== 'trick' || trick.trick !== 'play_dead') fail('the trick did not start');
-await page.waitForTimeout(1200); await page.screenshot({ path: 'tests/out/pet-5-trick.png' });
+const puzzled = await R(() => ({ mode: window.__reverie.world.keeper.mode, trick: window.__reverie.world.keeper.trick, said: window.__reverie.brain.history.filter(m => m.role === 'user').at(-1)?.content }));
+console.log('play dead (not learned):', JSON.stringify({ mode: puzzled.mode, trick: puzzled.trick }), JSON.stringify(puzzled.said).slice(0, 200));
+if (puzzled.trick !== 'confused' && puzzled.trick !== 'sit') fail('a trick it does not know did not puzzle it: ' + puzzled.trick);
+if (!/doesn't know play dead/.test(JSON.stringify(puzzled.said))) fail('Claude was not told it does not know play dead');
+await page.waitForTimeout(700); await page.screenshot({ path: 'tests/out/pet-5-puzzled.png' });
+await run(3);
+
+// 6b. a lesson: Reverie shows it jump, it has a go, and a tap right after is a treat
+await R(() => { const t = window.__reverie.world.keeper.tricks; t.reset(); t.random = () => .1; });   // (every try works: luck is the unit test's)
+let lessons = 0, treated = 0;
+const petAt = () => R(() => { const { world } = window.__reverie, k = world.keeper; const v = k.pet.position.clone(); v.y += k.pet.size.height * .5 + k.height; v.project(world.view.cam); const r = document.querySelector('#view').getBoundingClientRect(); return { x: r.left + (v.x + 1) / 2 * r.width, y: r.top + (1 - v.y) / 2 * r.height, on: Math.abs(v.x) < .95 && Math.abs(v.y) < .95 }; });
+for (let i = 0; i < 3; i++) {
+  await say('train pet jump'); lessons++;
+  const l = await R(() => ({ mode: window.__reverie.world.keeper.mode, said: window.__reverie.brain.history.filter(m => m.role === 'user').at(-1)?.content, gesture: window.__reverie.world.creature.busy }));
+  if (i === 0) console.log('lesson:', l.mode, JSON.stringify(l.said).slice(0, 320));
+  if (l.mode !== 'trick') fail('the lesson did not start a go');
+  if (!/Lesson: jump/.test(JSON.stringify(l.said))) fail('Claude was not told about the lesson');
+  await run(1.2);
+  if (i === 0) { await page.waitForTimeout(300); await page.screenshot({ path: 'tests/out/pet-6-lesson.png' }); }
+  const at2 = await petAt();
+  if (i === 0) console.log('pet on screen at', JSON.stringify(at2), 'treat for:', await R(() => window.__reverie.world.keeper.tricks.treatFor));
+  if (at2.on) { const t0 = await R(() => window.__reverie.world.keeper.treats); await page.mouse.click(at2.x, at2.y); await page.waitForTimeout(150); if (await R(t => window.__reverie.world.keeper.treats > t, t0)) treated++; }
+  if (i === 0 && treated) { await page.waitForTimeout(250); await page.screenshot({ path: 'tests/out/pet-7-treat.png' }); }
+  await run(4);
+}
+const pj = await R(() => ({ p: window.__reverie.world.keeper.tricks.progress('jump'), next: window.__reverie.world.keeper.tricks.toNext('jump'), line: window.__reverie.world.scene() }));
+console.log(`after ${lessons} lessons and ${treated} treats:`, JSON.stringify(pj.p), '|', pj.next);
+if (!treated) fail('tapping the pet just after a go gave no treat');
+if (!(pj.p.pts >= 2)) fail('the lessons taught it nothing');
+if (pj.p.level === 'knows') fail('it learned jump in one day');
+if (!/Tricks: .*learning jump/.test(pj.line)) fail('Claude is not told the pet is learning jump: ' + pj.line);
+// today is used up: a fourth lesson says so
+await say('train pet jump');
+const done = await R(() => JSON.stringify(window.__reverie.brain.history.filter(m => m.role === 'user').at(-1)?.content));
+if (pj.p.pts >= 4 && !/enough for today/.test(done)) fail('it did not say jump had had enough practice for today');
+await run(5);
+// (and spin waits for jump)
+await say('train pet spin');
+const wait = await R(() => JSON.stringify(window.__reverie.brain.history.filter(m => m.role === 'user').at(-1)?.content));
+if (!/needs to know jump/.test(wait)) fail('spin did not wait for jump: ' + wait.slice(0, 200));
+// (make it as if those lessons were yesterday, for after the reload)
+await R(() => { const K = 'reverie.pet.tricks.v1', o = JSON.parse(localStorage.getItem(K)); const y = new Date(Date.now() - 864e5), d = `${y.getFullYear()}-${String(y.getMonth() + 1).padStart(2, '0')}-${String(y.getDate()).padStart(2, '0')}`; o.tricks.jump.days = [d]; o.tricks.jump.today = d; o.tricks.jump.pts = Math.max(4, o.tricks.jump.pts); localStorage.setItem(K, JSON.stringify(o)); });
 
 // 7. after a reload: the pet comes back by name, and the mood is kept
 const joyBefore = await R(() => window.__reverie.mood.joy);
@@ -117,6 +160,19 @@ const back = await R(() => ({ about: window.__reverie.world.keeper.about, joy: w
 console.log('after a reload:', JSON.stringify(back));
 if (back.about?.name !== 'Pip' && back.about?.name !== 'pip') fail('the pet was not kept');
 if (Math.abs(back.joy - joyBefore) > .05) fail('the mood was not kept');
+
+await R(() => { window.__reverie.world.keeper.tricks.random = () => .1; });
+// 7b. the next day: one more lesson and it knows jump, does it when asked, and spin opens
+await say('train pet jump');
+const learnt = await R(() => ({ said: JSON.stringify(window.__reverie.brain.history.filter(m => m.role === 'user').slice(-3).map(m => m.content)), word: window.__reverie.world.keeper.tricks.word('jump'), open: window.__reverie.world.keeper.tricks.open('spin'), badge: window.__reverie.achievements?.earned?.().map?.(b => b.id || b) }));
+console.log('next day:', learnt.word, 'spin open:', learnt.open, learnt.said.slice(0, 240));
+if (learnt.word !== 'knows' || !/has learned jump/.test(learnt.said)) fail('it did not learn jump on the second day');
+if (!learnt.open) fail('spin did not open once jump was known');
+await run(1.5); await page.waitForTimeout(300); await page.screenshot({ path: 'tests/out/pet-8-learned.png' });
+await run(4);
+await say('pet jump');
+if ((await R(() => window.__reverie.world.keeper.trick)) !== 'jump') fail('it does not do jump when asked, once known');
+await run(4);
 
 // 8. sleepy Reverie: the pet curls up beside it
 await R(() => window.__reverie.body.update(200));   // (left alone for a while)
