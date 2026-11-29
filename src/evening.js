@@ -80,7 +80,7 @@ export function makeEvening({ world, radio, storytime, canTalk = () => false, sa
     if (what === 'story') {
       c?.mood?.('happy');
       const r = storytime?.bedtime ? storytime.bedtime() : null;   // (Claude picks what it is about)
-      Promise.resolve(r).then(t => {
+      Promise.resolve(r).catch(() => null).then(t => {
         const text = typeof t === 'string' ? t : t?.text;
         tell(text ? (/^\[/.test(text) ? text : `[evening] They tapped Bedtime story. ${text}`)
           : '[evening] They tapped Bedtime story. Start a calm, gentle bedtime story now with the story tool (action start, calm true, time night): soft and slow, short sentences, no big surprises, winding down to a sleepy ending. Tell the opening in two or three cosy sentences.');
