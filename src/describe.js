@@ -6,34 +6,59 @@
 //   - Its actual 3D proportions (tall, wide, flat, compact) and size in cm
 //   - Only genuinely missing / unknown words from the request (avoiding false alarms)
 
+// The names, each at its typical colour. Matched in OKLab (a colour space where equal steps look equal to people), so a
+// dull or dim colour is not pulled to whichever name sits nearest in raw RGB (that sent most blue-greys and many
+// greyed-out colours to "steel blue").
 const COLOURS = [
-  ['black', '#111111'], ['charcoal', '#383a3f'], ['dark grey', '#5e6268'], ['grey', '#8d9196'], ['silver', '#c7ccd1'],
-  ['white', '#f5f4f0'], ['ivory', '#f2ead8'], ['cream', '#ecdcb8'], ['beige', '#d4be98'],
-  ['maroon', '#6e1620'], ['dark red', '#8c1a1c'], ['red', '#cc242b'], ['crimson', '#dc143c'], ['coral', '#f06e5a'],
-  ['pink', '#ec82b2'], ['hot pink', '#ff3b96'], ['rose', '#d85c7f'],
+  ['black', '#141414'], ['charcoal', '#36383c'], ['dark grey', '#5a5d62'], ['grey', '#8a8d91'], ['light grey', '#b4b7ba'], ['silver', '#cdd1d6'],
+  ['white', '#ebebe7'], ['ivory', '#f2ead8'], ['cream', '#ecdcb8'], ['beige', '#d4be98'],
+  ['maroon', '#6e1620'], ['brick red', '#9c4a32'], ['dark red', '#8c1a1c'], ['red', '#cc242b'], ['crimson', '#dc143c'], ['coral', '#f06e5a'],
+  ['pink', '#ec82b2'], ['light pink', '#f6bcd2'], ['hot pink', '#ff3b96'], ['rose', '#d85c7f'],
   ['orange', '#e87424'], ['amber', '#e89d24'], ['peach', '#f4b68c'],
   ['yellow', '#f2d238'], ['gold', '#d6a634'], ['bronze', '#a8703c'], ['copper', '#c86d44'],
-  ['dark brown', '#4a301e'], ['brown', '#7a5030'], ['tan', '#b48c60'],
-  ['olive', '#6e7a34'], ['dark green', '#1e5a2a'], ['green', '#3a9a48'], ['emerald', '#249c68'], ['lime', '#98d23c'], ['mint', '#8ee2be'],
+  ['dark brown', '#4a301e'], ['brown', '#7a5030'], ['light brown', '#a0703f'], ['tan', '#b48c60'], ['honey', '#d6a462'], ['taupe', '#857565'], ['mustard', '#c8a032'],
+  ['olive', '#6e7a34'], ['khaki', '#a8a070'], ['dark green', '#1e5a2a'], ['green', '#3a9a48'], ['emerald', '#249c68'], ['lime', '#98d23c'], ['mint', '#8ee2be'], ['sage', '#94a88a'], ['grey-green', '#5e6e58'],
   ['teal', '#249694'], ['turquoise', '#38c4c0'], ['cyan', '#38d8f0'],
-  ['light blue', '#8cc6ee'], ['sky blue', '#5aaae6'], ['steel blue', '#5c8fb0'], ['blue', '#2864c8'], ['navy', '#1a2c64'],
-  ['indigo', '#4238a8'], ['purple', '#7a3ab8'], ['violet', '#9452d6'], ['lilac', '#bc9ee2'], ['magenta', '#d438a8'],
+  ['light blue', '#9cc8ec'], ['sky blue', '#5aaae6'], ['steel blue', '#4682b4'], ['blue-grey', '#6a7d90'], ['denim blue', '#4e6084'], ['blue', '#2860b8'], ['dark blue', '#1e4488'], ['navy', '#1a2c64'],
+  ['indigo', '#4238a8'], ['periwinkle', '#8c96e0'], ['purple', '#7a3ab8'], ['violet', '#9452d6'], ['lilac', '#bc9ee2'], ['magenta', '#d438a8'], ['plum', '#6a3a5a'],
 ];
 const rgb = h => { const n = parseInt(String(h).replace('#', '').slice(0, 6), 16); return [(n >> 16) & 255, (n >> 8) & 255, n & 255]; };
-const COL = COLOURS.map(([name, hex]) => [name, rgb(hex)]);
+const lin = v => (v /= 255) <= .04045 ? v / 12.92 : ((v + .055) / 1.055) ** 2.4;
+/** sRGB 0..255 to OKLab [L, a, b]. */
+export function oklab([r, g, b]) {
+  r = lin(r); g = lin(g); b = lin(b);
+  const l = Math.cbrt(.4122214708 * r + .5363325363 * g + .0514459929 * b);
+  const m = Math.cbrt(.2119034982 * r + .6806995451 * g + .1073969566 * b);
+  const s = Math.cbrt(.0883024619 * r + .2817188376 * g + .6299787005 * b);
+  return [.2104542553 * l + .793617785 * m - .0040720468 * s, 1.9779984951 * l - 2.428592205 * m + .4505937099 * s, .0259040371 * l + .7827717662 * m - .808675766 * s];
+}
+const COL = COLOURS.map(([name, hex]) => [name, oklab(rgb(hex))]);
+const METAL_NAME = /^(gold|silver|bronze|copper)$/;
+const NEUTRAL = COL.filter(([n]) => /^(black|charcoal|dark grey|grey|light grey|silver|white)$/.test(n));
+const NOT_METAL = COL.filter(([n]) => !METAL_NAME.test(n)), NEUTRAL_NOT_METAL = NEUTRAL.filter(([n]) => !METAL_NAME.test(n));
+const METAL_OR_GREY = COL.filter(([n]) => METAL_NAME.test(n) || NEUTRAL.some(([m]) => m === n));
 
-/** The nearest plain colour name for a hex colour (or { r, g, b } 0..1 Three.js Color). */
-export function colourName(hex) {
-  if (hex && typeof hex === 'object' && typeof hex.r === 'number') {
-    const c = hex.clone ? hex.clone().convertLinearToSRGB?.() || hex : hex;
+/**
+ * The nearest plain colour name for a hex colour (or a Three.js Color, or { r, g, b } 0..1 in sRGB). metal: false leaves
+ * out gold, silver, bronze and copper (a light wooden chair is brown, not "bronze"; a fabric bear is not "copper");
+ * metal: true is bare metal, a metal's name or a grey unless it is strongly coloured; left out, any name.
+ */
+export function colourName(hex, { metal = null } = {}) {
+  if (hex && typeof hex === 'object' && typeof hex.getHexString === 'function') hex = '#' + hex.getHexString();   // (a Three.js Color: back to sRGB)
+  else if (hex && typeof hex === 'object' && typeof hex.r === 'number') {
     const toHex = x => Math.max(0, Math.min(255, Math.round(x * 255))).toString(16).padStart(2, '0');
-    hex = '#' + toHex(c.r) + toHex(c.g) + toHex(c.b);
+    hex = '#' + toHex(hex.r) + toHex(hex.g) + toHex(hex.b);
   }
   if (!hex || typeof hex !== 'string' || !/^#?[0-9a-f]{6}/i.test(hex)) return null;
-  const [r, g, b] = rgb(hex);
+  const [L, A, B] = oklab(rgb(hex)), C = Math.hypot(A, B);
+  // hardly any colour in it: a grey of its lightness (a white wall in cool light is not "blue")
+  // (bare metal that is not strongly coloured is a metal or a grey: brass is gold, not mustard)
+  const pool = C < .025 ? (metal === false ? NEUTRAL_NOT_METAL : NEUTRAL) : metal === false ? NOT_METAL : metal && C < .12 ? METAL_OR_GREY : COL;
   let best = null, bd = Infinity;
-  for (const [name, [R, G, B]] of COL) {
-    const d = 2 * (r - R) ** 2 + 4 * (g - G) ** 2 + 3 * (b - B) ** 2;
+  for (const [name, [l, a, b]] of pool) {
+    // lightness counts for less than hue and how colourful it is: a deep blue is a blue, not an indigo of its darkness
+    const c = Math.hypot(a, b), dH2 = Math.max(0, (A - a) ** 2 + (B - b) ** 2 - (C - c) ** 2);
+    const d = (.6 * (L - l)) ** 2 + (C - c) ** 2 + dH2;
     if (d < bd) { bd = d; best = name; }
   }
   return best;
@@ -48,17 +73,24 @@ const MATERIAL = {
   paper: 'paper', cardboard: 'cardboard', clay: 'clay', porcelain: 'porcelain',
 };
 
+// the recipes (gs.models.material) that are bare metal: the only ones whose colour may be called gold, silver, bronze or copper
+const METAL_RECIPES = new Set(['metal', 'brushed', 'gunmetal', 'galvanised', 'corrugated', 'diamond', 'rust', 'chrome', 'gold', 'silver', 'copper', 'bronze']);
+const GLASSY_RECIPES = new Set(['glass', 'crystal', 'ice']);
+
+/** One of a spec's materials (['plastic', { colour }]) as { colour, stuff, text }: "red plastic", "glowing light blue crystal". */
 const look = x => {
   const [name, o = {}] = Array.isArray(x) ? x : typeof x === 'string' ? [x] : x && typeof x === 'object' ? [x.name ?? x.recipe ?? '', x] : [''];
-  const c = colourName(o.colour || o.color);
-  const m = MATERIAL[String(name || '').toLowerCase()] ?? (typeof name === 'string' && name.length < 24 ? name : '');
-  return [o.glow ? 'glowing' : '', c, m && m !== c ? m : ''].filter(Boolean).join(' ') || null;
+  const key = String(name || '').toLowerCase();
+  const c = colourName(o.colour || o.color, { metal: METAL_RECIPES.has(key) });
+  const m = MATERIAL[key] ?? (typeof name === 'string' && name.length < 24 ? name : '');
+  const text = [o.glow ? 'glowing' : '', c, m && m !== c ? m : ''].filter(Boolean).join(' ');
+  return text ? { colour: c, stuff: m, text } : null;
 };
 
 // Broad part recognition from both mesh/group names and userData.part
 const PARTS = [
   [/^head$/i, 'a head'], [/^jaw$|^mouth$/i, 'a mouth'], [/^beak$/i, 'a beak'], [/^eye[LR\d]?$/i, 'eyes'],
-  [/^leg[A-Z\d]/i, n => `${n} legs`], [/^wing[LR\d]?$/i, n => n > 1 ? `${n} wings` : 'wings'],
+  [/^[lL]eg([A-Z\d]|$)/, n => `${n} legs`], [/^wing[LR\d]?$/i, n => n > 1 ? `${n} wings` : 'wings'],
   [/^fin[LR\d]?$/i, 'fins'], [/^tail/i, 'a tail'], [/^horn/i, 'horns'], [/^ear[LR\d]?$/i, 'ears'], [/^fur\d*$/i, 'fur'],
   [/^door[LR\d]?$/i, n => n > 1 ? `${n} doors` : 'a door'], [/^window/i, 'windows'], [/^roof$/i, 'a roof'], [/^chimney$/i, 'a chimney'],
   [/^lamp[LR]?$|^headlight/i, 'headlamps'], [/^bumper/i, 'bumpers'], [/^steering$/i, 'a steering wheel'],
@@ -82,76 +114,147 @@ function partsOf(thing) {
   return [...seen].map(([say, n]) => typeof say === 'function' ? say(n) : say).filter((v, i, a) => a.indexOf(v) === i).slice(0, 8);
 }
 
-/** Inspects actual Three.js meshes in `thing` for dominant colours (including instanceColor & vertexColors), finishes, and bounding proportions. */
-function inspectMeshes(thing) {
-  const colourWeights = new Map();
-  let glowing = false, glossy = false, metallic = false, transparent = false, hasBricks = false, meshCount = 0;
-  let minX = Infinity, minY = Infinity, minZ = Infinity, maxX = -Infinity, maxY = -Infinity, maxZ = -Infinity;
+const linToSrgb = x => x <= .0031308 ? x * 12.92 : 1.055 * Math.pow(Math.max(0, x), 1 / 2.4) - .055;
+const GLASS = '(glass)';      // see-through: hides what is behind it, but is no colour of its own (a bus is not black for its windows)
+const VIEW_CELLS = 40;          // each of the six views around it is this many cells across
+const MAX_TRIS = 24000;         // triangles looked at, at most (one in every few of a big model)
 
-  const addCol = (c, w) => {
-    const cn = colourName(c);
-    if (cn) colourWeights.set(cn, (colourWeights.get(cn) || 0) + w);
-  };
-  const linToSrgb = x => x <= .0031308 ? x * 12.92 : 1.055 * Math.pow(Math.max(0, x), 1 / 2.4) - .055;
-  const sampleAttr = (attr, total, w) => {
-    const n = Math.min(total, 64), step = Math.max(1, Math.floor(total / n));
-    let sampled = 0;
-    for (let i = 0; i < total; i += step) sampled++;
-    const each = w / Math.max(1, sampled);
-    for (let i = 0; i < total; i += step) {
-      const r = attr.getX ? attr.getX(i) : attr.array[i * 3];
-      const g = attr.getY ? attr.getY(i) : attr.array[i * 3 + 1];
-      const b = attr.getZ ? attr.getZ(i) : attr.array[i * 3 + 2];
-      addCol({ r: linToSrgb(r), g: linToSrgb(g), b: linToSrgb(b) }, each);
-    }
-  };
-
-  thing?.traverse?.(m => {
-    if (!m.isMesh && !m.isInstancedMesh) return;
-    meshCount++;
-    if (/brick|stud|lego/i.test(m.name || '') || m.userData?.bricks) hasBricks = true;
-    let weight = 1;
-    const g = m.geometry;
-    if (g) {
-      if (!g.boundingBox && typeof g.computeBoundingBox === 'function') g.computeBoundingBox();
-      const bb = g.boundingBox;
-      if (bb) {
-        const sx = Math.abs(bb.max.x - bb.min.x) * Math.abs(m.scale?.x ?? 1);
-        const sy = Math.abs(bb.max.y - bb.min.y) * Math.abs(m.scale?.y ?? 1);
-        const sz = Math.abs(bb.max.z - bb.min.z) * Math.abs(m.scale?.z ?? 1);
-        weight = Math.max(.05, sx * sy + sy * sz + sx * sz);
-        const px = m.position?.x || 0, py = m.position?.y || 0, pz = m.position?.z || 0;
-        minX = Math.min(minX, px + bb.min.x); maxX = Math.max(maxX, px + bb.max.x);
-        minY = Math.min(minY, py + bb.min.y); maxY = Math.max(maxY, py + bb.max.y);
-        minZ = Math.min(minZ, pz + bb.min.z); maxZ = Math.max(maxZ, pz + bb.max.z);
+/**
+ * The colours that show from outside, each with its share (0..1): the thing is looked at from its four sides and from
+ * above (and a little from below), and each cell of each view takes the colour of the nearest surface in it. So the
+ * paint of a car is its colour, not the seats, dashboard and underside hidden inside it, which are most of its triangles.
+ * tris: [ax, ay, az, bx, by, bz, cx, cy, cz, colourName] in world space.
+ */
+function seenColours(tris, min, max) {
+  const share = new Map(), size = [max[0] - min[0], max[1] - min[1], max[2] - min[2]].map(v => Math.max(v, 1e-6));
+  const N = VIEW_CELLS, depth = new Float32Array(N * N), name = new Array(N * N);
+  // [looking along axis k, from its + side (1) or - side (-1), how much this view counts]
+  const VIEWS = [[0, 1, 1], [0, -1, 1], [2, 1, 1], [2, -1, 1], [1, 1, .5], [1, -1, .2]];
+  for (const [k, sgn, w] of VIEWS) {
+    const u = k === 0 ? 2 : 0, v = k === 1 ? 2 : 1;
+    depth.fill(-Infinity); name.fill(null);
+    for (const t of tris) {
+      const P = [[t[0], t[1], t[2]], [t[3], t[4], t[5]], [t[6], t[7], t[8]]];
+      const U = P.map(p => (p[u] - min[u]) / size[u] * N), V = P.map(p => (p[v] - min[v]) / size[v] * N), D = P.map(p => sgn * p[k]);
+      const put = (cx, cy, d) => {
+        cx = Math.min(N - 1, Math.max(0, cx)); cy = Math.min(N - 1, Math.max(0, cy));
+        const c = cy * N + cx;
+        if (d > depth[c]) { depth[c] = d; name[c] = t[9]; }
+      };
+      // every cell whose middle is inside the triangle, and its middle cell (so a tiny one still counts)
+      put(Math.floor((U[0] + U[1] + U[2]) / 3), Math.floor((V[0] + V[1] + V[2]) / 3), (D[0] + D[1] + D[2]) / 3);
+      const den = (V[1] - V[2]) * (U[0] - U[2]) + (U[2] - U[1]) * (V[0] - V[2]);
+      if (Math.abs(den) < 1e-9) continue;   // (seen edge on)
+      const x0 = Math.max(0, Math.floor(Math.min(...U))), x1 = Math.min(N - 1, Math.ceil(Math.max(...U)));
+      const y0 = Math.max(0, Math.floor(Math.min(...V))), y1 = Math.min(N - 1, Math.ceil(Math.max(...V)));
+      for (let cy = y0; cy <= y1; cy++) for (let cx = x0; cx <= x1; cx++) {
+        const px = cx + .5, py = cy + .5;
+        const a0 = ((V[1] - V[2]) * (px - U[2]) + (U[2] - U[1]) * (py - V[2])) / den, a1 = ((V[2] - V[0]) * (px - U[2]) + (U[0] - U[2]) * (py - V[2])) / den, a2 = 1 - a0 - a1;
+        if (a0 >= 0 && a1 >= 0 && a2 >= 0) put(cx, cy, D[0] * a0 + D[1] * a1 + D[2] * a2);
       }
     }
+    // each cell counts its size in the world: a bus's long sides are more of how it looks than its ends
+    const cell = size[u] * size[v] / (N * N);
+    for (const nm of name) if (nm && nm !== GLASS) share.set(nm, (share.get(nm) || 0) + w * cell);
+  }
+  const total = [...share.values()].reduce((x, y) => x + y, 0) || 1;
+  return [...share].map(([c, x]) => [c, x / total]).sort((a, b) => b[1] - a[1]);
+}
+
+/** Inspects actual Three.js meshes in `thing` for the colours that show (including instanceColor & vertexColors), finishes, and proportions. */
+function inspectMeshes(thing) {
+  let glowing = false, glossy = false, metallic = false, transparent = false, hasBricks = false, meshCount = 0;
+  const min = [Infinity, Infinity, Infinity], max = [-Infinity, -Infinity, -Infinity];
+  const parts = [];   // { m, e (world matrix elements), start, count, colour: (vertex index) => name }
+
+  thing?.updateMatrixWorld?.(true);
+  thing?.traverse?.(m => {
+    if (!m.isMesh && !m.isInstancedMesh) return;
+    // (a creature's far copy is the same body again, drawn when it is far off)
+    if ([].concat(m.material).some(mt => /:far$/.test(mt?.name || ''))) return;
+    for (let o = m; o && o !== thing; o = o.parent) if (o.visible === false) return;   // (hidden: another level of detail)
+    const g = m.geometry, pos = g?.attributes?.position;
+    if (!pos) return;
+    meshCount++;
+    if (/brick|stud|lego/i.test(m.name || '') || m.userData?.bricks) hasBricks = true;
     const mats = Array.isArray(m.material) ? m.material : m.material ? [m.material] : [];
-    const hasInstCol = !!(m.isInstancedMesh && m.instanceColor && m.count > 0);
-    const hasVertCol = !!(g?.attributes?.color?.count > 0 && mats.some(mt => mt?.vertexColors));
-
-    if (hasInstCol) sampleAttr(m.instanceColor, m.count, weight * Math.min(m.count, 50));
-    else if (hasVertCol) sampleAttr(g.attributes.color, g.attributes.color.count, weight);
-
-    for (const mat of mats) {
-      if (!mat) continue;
+    const total = g.index ? g.index.count : pos.count;
+    const groups = Array.isArray(m.material) && g.groups?.length ? g.groups : [{ start: 0, count: total, materialIndex: 0 }];
+    const vcol = g.attributes.color;
+    // the world matrices it is drawn with: its own, or each copy's (an instanced mesh: up to 64 of its copies)
+    const mw = m.matrixWorld.elements, worlds = [];
+    const instances = m.isInstancedMesh ? Math.min(m.count ?? 0, 64) : 1;
+    for (let i = 0; i < instances; i++) {
+      if (!m.isInstancedMesh) { worlds.push([mw, null]); break; }
+      const ie = m.instanceMatrix.array.subarray(i * 16, i * 16 + 16), e = new Array(16);
+      for (let r = 0; r < 4; r++) for (let c = 0; c < 4; c++) { let x = 0; for (let j = 0; j < 4; j++) x += mw[j * 4 + r] * ie[c * 4 + j]; e[c * 4 + r] = x; }
+      worlds.push([e, i]);
+    }
+    for (const gr of groups) {
+      const mat = mats[Array.isArray(m.material) ? gr.materialIndex : 0];
+      if (!mat || mat.visible === false) continue;
+      const rec = mat.userData?.recipe, rname = String(rec?.name || ''), eye = /eye/i.test(mat.name || ''), veil = /veil/.test(mat.name || '');
       // Only treat as glowing if emissive colour is actually non-black (Three.js defaults emissiveIntensity to 1 with black emissive!)
-      const em = mat.emissive;
-      const emLum = em ? (em.r + em.g + em.b) : 0;
+      const em = mat.emissive, emLum = em ? (em.r + em.g + em.b) : 0;
       if (emLum > .08 && (mat.emissiveIntensity ?? 1) * emLum > .18) glowing = true;
-      if (mat.metalness > .55) metallic = true;
-      if (mat.roughness != null && mat.roughness < .28 && !metallic) glossy = true;
-      if (mat.transparent && mat.opacity != null && mat.opacity < .85) transparent = true;
-      // Skip pure white mat.color when it's just the neutral multiplier for vertexColors / instanceColor
-      const isNeutralWhite = (hasInstCol || hasVertCol) && mat.color && mat.color.r > .92 && mat.color.g > .92 && mat.color.b > .92;
-      if (!isNeutralWhite && mat.color) addCol(mat.color, weight);
+      // a recipe material (gs.models.material) is white, fully metal and fully rough, with its real colour, metal and
+      // roughness painted in its pictures: read what it is from the recipe (a painted cake is not metal, nor white)
+      const isMetal = rec ? METAL_RECIPES.has(rname) : mat.metalness > .55;
+      if (isMetal) metallic = true;
+      if (!eye && !isMetal && (rec ? (rec.look?.gloss ?? 0) > .55 || GLASSY_RECIPES.has(rname) : mat.roughness != null && mat.roughness < .28)) glossy = true;
+      if (!eye && !veil && (rec ? GLASSY_RECIPES.has(rname) : mat.transparent && mat.opacity != null && mat.opacity < .85)) transparent = true;
+      const named = new Map(), nameOf = (r, g2, b) => {   // (sRGB 0..1; a few hundred colours named once each)
+        const key = (Math.round(r * 63) << 12) | (Math.round(g2 * 63) << 6) | Math.round(b * 63);
+        if (!named.has(key)) named.set(key, colourName({ r, g: g2, b }, { metal: isMetal }));
+        return named.get(key);
+      };
+      const base = rec ? rec.look?.colour || rec.look?.color : null;
+      const clear = (!rec && (/glass|window|windscreen/i.test((mat.name || '') + ' ' + (m.name || '')) || (mat.transparent && (mat.opacity ?? 1) < .85) || (mat.transmission ?? 0) > .3));
+      const plain = clear ? GLASS : base ? colourName(base, { metal: isMetal }) : mat.color ? colourName(mat.color, { metal: isMetal }) : null;
+      const tint = !rec && mat.color ? [mat.color.r, mat.color.g, mat.color.b] : [1, 1, 1];   // (linear: the vertex colours are multiplied by it)
+      const useV = !!(vcol && mat.vertexColors), useI = !!(m.isInstancedMesh && m.instanceColor);
+      for (const [e, inst] of worlds) {
+        let colour = () => plain;
+        if (!clear && (useI || useV)) colour = vi => {
+          let r = tint[0], g2 = tint[1], b = tint[2];
+          if (useV) { r *= vcol.getX(vi); g2 *= vcol.getY(vi); b *= vcol.getZ(vi); }
+          if (useI) { const ic = m.instanceColor; r *= ic.getX(inst); g2 *= ic.getY(inst); b *= ic.getZ(inst); }
+          return nameOf(linToSrgb(r), linToSrgb(g2), linToSrgb(b));
+        };
+        parts.push({ g, e, start: gr.start, count: Math.min(gr.count, total - gr.start), colour });
+      }
     }
   });
 
-  const topColours = [...colourWeights.entries()].sort((a, b) => b[1] - a[1]).map(([c]) => c).slice(0, 3);
+  // the triangles, in the world, a share of each part's (so a model of 200,000 triangles is still quick)
+  let all = 0;
+  for (const p of parts) all += Math.floor(p.count / 3);
+  const step = Math.max(1, Math.ceil(all / MAX_TRIS)), tris = [];
+  for (const { g, e, start, count, colour } of parts) {
+    const pos = g.attributes.position, idx = g.index;
+    for (let t = 0; t * 3 + 2 < count; t += step) {
+      const k = start + t * 3, vi = [0, 1, 2].map(j => idx ? idx.getX(k + j) : k + j), tri = new Array(10);
+      for (let j = 0; j < 3; j++) {
+        const x = pos.getX(vi[j]), y = pos.getY(vi[j]), z = pos.getZ(vi[j]);
+        const w = [e[0] * x + e[4] * y + e[8] * z + e[12], e[1] * x + e[5] * y + e[9] * z + e[13], e[2] * x + e[6] * y + e[10] * z + e[14]];
+        for (let a = 0; a < 3; a++) { tri[j * 3 + a] = w[a]; if (w[a] < min[a]) min[a] = w[a]; if (w[a] > max[a]) max[a] = w[a]; }
+      }
+      tri[9] = colour(vi[0]);
+      if (tri[9]) tris.push(tri);
+    }
+  }
+
+  const seen = tris.length ? seenColours(tris, min, max) : [];
+  // the colours that are a real part of how it looks (a twentieth of it or more), biggest first
+  const top = seen.filter(([, x], i) => i === 0 || x >= .05);
+  // people name a thing by its colour, not by its black or grey parts: a red fire engine with black lockers is red
+  const plainName = c => NEUTRAL.some(([n]) => n === c);
+  const lead = top.findIndex(([c, x]) => !plainName(c) && x >= .2);
+  if (lead > 0 && plainName(top[0][0])) top.unshift(...top.splice(lead, 1));
+  const topColours = top.map(([c]) => c).slice(0, 3);
   let shape = '';
-  if (Number.isFinite(minX) && maxX > minX) {
-    const dx = maxX - minX, dy = maxY - minY, dz = maxZ - minZ;
+  if (Number.isFinite(min[0]) && max[0] > min[0]) {
+    const dx = max[0] - min[0], dy = max[1] - min[1], dz = max[2] - min[2];
     const horiz = Math.max(dx, dz, 1e-4);
     if (dy > horiz * 1.45) shape = 'tall and upright';
     else if (dy < horiz * .45) shape = 'low and wide';
@@ -163,19 +266,21 @@ function inspectMeshes(thing) {
   if (transparent) finishes.push('translucent/glassy');
   if (metallic) finishes.push('metallic');
   else if (glossy) finishes.push('glossy');
-  return { topColours, finishes, shape, hasBricks, meshCount };
+  return { topColours, seen, finishes, shape, hasBricks, meshCount };
 }
 
+// What it is made of and its colours, as { colour, stuff, text }. Only what was really built: a builder's thing (a car, a
+// house, a creature) keeps the network's guess at its materials as spec.suggested, which is not what it is made of (the
+// network's guess for a plain car is a dull "#6090b0" blue: Reverie called most things steel blue). Those come from the
+// meshes instead, biggest first.
 function looksOf(spec, meshInfo) {
   const m = spec.materials;
   let looks = (Array.isArray(m) ? m : m && typeof m === 'object' ? Object.values(m) : []).map(look).filter(Boolean);
-  if (!looks.length && Array.isArray(spec.suggested)) looks = spec.suggested.map(look).filter(Boolean);
-  if (!looks.length && (spec.colour || spec.color)) looks = [colourName(spec.colour || spec.color)].filter(Boolean);
-  if (!looks.length && meshInfo?.topColours?.length) looks = meshInfo.topColours.slice();
-  else if (meshInfo?.topColours?.length) {
-    for (const c of meshInfo.topColours) if (!looks.some(l => l.includes(c))) looks.push(c);
-  }
-  return [...new Set(looks)].slice(0, 4);
+  const said = spec.colour || spec.color ? colourName(spec.colour || spec.color) : null;
+  if (!looks.length && said) looks = [{ colour: said, stuff: '', text: said }];
+  for (const c of meshInfo?.topColours || []) if (!looks.some(l => l.colour === c)) looks.push({ colour: c, stuff: '', text: c });
+  const seen = new Set();
+  return looks.filter(l => !seen.has(l.text) && seen.add(l.text)).slice(0, 4);
 }
 
 const GENERIC_KINDS = new Set(['thing', 'prop', 'object', 'item', 'mesh', 'group', 'model', 'asset']);
@@ -213,7 +318,7 @@ export function describe(thing, words, { size = null, read = null, asked = words
   const kind = kindOf(spec, asked);
   const looks = looksOf(spec, meshInfo);
   const style = styleOf(spec, meshInfo, asked);
-  const first = looks[0] ? looks[0].replace(/ (painted|plastic|fabric|scales|fur)$/, '') : '';
+  const first = looks[0]?.colour || '';
 
   let short;
   if (spec.count?.n > 1) {
@@ -227,13 +332,13 @@ export function describe(thing, words, { size = null, read = null, asked = words
 
   const w = spec.with;
   const underParts = [];
-  if (w?.spec) underParts.push(`${w.how || 'with'} a ${[looksOf(w.spec, null)[0], kindOf(w.spec)].filter(Boolean).join(' ')}`);
+  if (w?.spec) underParts.push(`${w.how || 'with'} a ${[looksOf(w.spec, null)[0]?.colour, kindOf(w.spec)].filter(Boolean).join(' ')}`);
   if (w?.crest) underParts.push(`decorated with a ${typeof w.crest === 'string' ? w.crest : w.crest.name || 'crest'} emblem`);
   if (spec.place?.name) underParts.push(`set in a ${spec.place.name} scene`);
   const under = underParts.length ? ' ' + underParts.join(', ') : '';
 
   let text = `${short}${under}.`;
-  if (looks.length > 1 || (looks[0] && looks[0] !== first)) text += ` Colours & materials: ${looks.join(', ')}.`;
+  if (looks.length > 1 || (looks[0] && looks[0].text !== first)) text += ` Colours & materials: ${looks.map(l => l.text).join(', ')}.`;
   if (meshInfo.finishes.length) text += ` Finish: ${meshInfo.finishes.join(', ')}.`;
   const parts = partsOf(thing);
   if (parts.length) text += ` Visible parts: ${parts.join(', ')}.`;
