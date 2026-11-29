@@ -91,7 +91,8 @@ speed.playing = () => !document.hidden;
 // occlusion, shadows at half size, the 3D at a third of the window's pixels and upscaled), and a laptop with graphics
 // built into its processor started on high at every pixel of its window.
 const TOUCH = typeof matchMedia === 'function' && matchMedia('(pointer: coarse)').matches;
-if (!TOUCH && !speed.desktop && !speed.klass) speed.klass = classify(gpuName(), '', navigator.hardwareConcurrency || 8, navigator.deviceMemory || 8, false, true);
+// (a browser that hides the chip's name is left as the engine sorts it: nothing to go on)
+if (!TOUCH && !speed.desktop && !speed.klass && gpuName()) speed.klass = classify(gpuName(), '', navigator.hardwareConcurrency || 8, navigator.deviceMemory || 8, false, true);
 // 60 frames a second while the engine holds it at the full picture, else a steady 30 for a day; 30 while it rests
 // (quality.js). `fps` on REVERIE is the engine's "this game's own rate": set each frame from here.
 const RATE_KEY = 'reverie.rate.v1';
