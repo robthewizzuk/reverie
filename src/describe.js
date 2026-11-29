@@ -19,7 +19,7 @@ const COLOURS = [
   ['dark brown', '#4a301e'], ['brown', '#7a5030'], ['light brown', '#a0703f'], ['tan', '#b48c60'], ['honey', '#d6a462'], ['taupe', '#857565'], ['mustard', '#c8a032'],
   ['olive', '#6e7a34'], ['khaki', '#a8a070'], ['dark green', '#1e5a2a'], ['green', '#3a9a48'], ['emerald', '#249c68'], ['lime', '#98d23c'], ['mint', '#8ee2be'], ['sage', '#94a88a'], ['grey-green', '#5e6e58'],
   ['teal', '#249694'], ['turquoise', '#38c4c0'], ['cyan', '#38d8f0'],
-  ['light blue', '#9cc8ec'], ['sky blue', '#5aaae6'], ['steel blue', '#4682b4'], ['blue-grey', '#6a7d90'], ['denim blue', '#4e6084'], ['blue', '#2860b8'], ['dark blue', '#1e4488'], ['navy', '#1a2c64'],
+  ['light blue', '#9cc8ec'], ['sky blue', '#5aaae6'], ['steel blue', '#4682b4'], ['blue-grey', '#6a7d90'], ['denim blue', '#4e6084'], ['dusty blue', '#6c80aa'], ['cornflower blue', '#6a8ad0'], ['blue', '#2860b8'], ['dark blue', '#1e4488'], ['navy', '#1a2c64'],
   ['indigo', '#4238a8'], ['periwinkle', '#8c96e0'], ['purple', '#7a3ab8'], ['violet', '#9452d6'], ['lilac', '#bc9ee2'], ['magenta', '#d438a8'], ['plum', '#6a3a5a'],
 ];
 const rgb = h => { const n = parseInt(String(h).replace('#', '').slice(0, 6), 16); return [(n >> 16) & 255, (n >> 8) & 255, n & 255]; };
@@ -71,6 +71,10 @@ const MATERIAL = {
   fur: 'fur', scales: 'scales', leather: 'leather', rubber: 'rubber', ceramic: 'ceramic',
   gold: 'gold', silver: 'silver', copper: 'copper', bronze: 'bronze', candy: 'candy',
   paper: 'paper', cardboard: 'cardboard', clay: 'clay', porcelain: 'porcelain',
+  // the maker's own recipe names, in plain words ('' : just its colour; a pizza's cheese is no "peel")
+  peel: '', seeded: '', crust: '', skin: '', stripes: 'striped', polymer: 'plastic', hull: 'painted metal', gunmetal: 'metal',
+  galvanised: 'metal', corrugated: 'corrugated metal', diamond: 'metal plate', rust: 'rusty metal', epoxy: 'painted',
+  carbon: 'carbon fibre', runes: 'carved stone', emblem: 'emblem', pattern: 'patterned',
 };
 
 // the recipes (gs.models.material) that are bare metal: the only ones whose colour may be called gold, silver, bronze or copper
@@ -114,6 +118,29 @@ function partsOf(thing) {
   return [...seen].map(([say, n]) => typeof say === 'function' ? say(n) : say).filter((v, i, a) => a.indexOf(v) === i).slice(0, 8);
 }
 
+// The average colour of a material's colour picture (sRGB hex), or null: what is painted is what shows. A recipe's
+// pictures can be paler, darker or bluer than its base colour (a fabric's weave, a wood's grain).
+const painted = new WeakMap();
+function pictureColour(tex) {
+  const img = tex?.image;
+  if (!img || typeof img.getContext !== 'function' || !img.width) return null;
+  if (painted.has(img)) return painted.get(img);
+  let out = null;
+  try {
+    const d = img.getContext('2d', { willReadFrequently: true }).getImageData(0, 0, img.width, img.height).data;
+    // the middle of its lightness: the dark cracks and grain and the bright flecks of a picture are not its colour
+    const px = [];
+    for (let i = 0; i < d.length; i += 4 * 7) if (d[i + 3] > 200) px.push([d[i], d[i + 1], d[i + 2], d[i] * .3 + d[i + 1] * .59 + d[i + 2] * .11]);
+    px.sort((p, q) => p[3] - q[3]);
+    let r = 0, g = 0, b = 0, n = 0;
+    for (const [pr, pg, pb] of px.slice(Math.floor(px.length * .35), Math.ceil(px.length * .9))) { r += pr; g += pg; b += pb; n++; }
+    // (all black or empty: not painted yet, a worker still has it; not kept, so a later look reads it)
+    if (n > 16 && r + g + b > n * 6) out = '#' + [r, g, b].map(v => Math.round(v / n).toString(16).padStart(2, '0')).join('');
+    if (out) painted.set(img, out);
+  } catch { /* a picture we may not read */ }
+  return out;
+}
+
 const linToSrgb = x => x <= .0031308 ? x * 12.92 : 1.055 * Math.pow(Math.max(0, x), 1 / 2.4) - .055;
 const GLASS = '(glass)';      // see-through: hides what is behind it, but is no colour of its own (a bus is not black for its windows)
 const VIEW_CELLS = 40;          // each of the six views around it is this many cells across
@@ -126,7 +153,7 @@ const MAX_TRIS = 24000;         // triangles looked at, at most (one in every fe
  * tris: [ax, ay, az, bx, by, bz, cx, cy, cz, colourName] in world space.
  */
 function seenColours(tris, min, max) {
-  const share = new Map(), size = [max[0] - min[0], max[1] - min[1], max[2] - min[2]].map(v => Math.max(v, 1e-6));
+  const share = new Map(), high = new Map(), size = [max[0] - min[0], max[1] - min[1], max[2] - min[2]].map(v => Math.max(v, 1e-6));
   const N = VIEW_CELLS, depth = new Float32Array(N * N), name = new Array(N * N);
   // [looking along axis k, from its + side (1) or - side (-1), how much this view counts]
   const VIEWS = [[0, 1, 1], [0, -1, 1], [2, 1, 1], [2, -1, 1], [1, 1, .5], [1, -1, .2]];
@@ -155,17 +182,24 @@ function seenColours(tris, min, max) {
     }
     // each cell counts its size in the world: a bus's long sides are more of how it looks than its ends
     const cell = size[u] * size[v] / (N * N);
-    for (const nm of name) if (nm && nm !== GLASS) share.set(nm, (share.get(nm) || 0) + w * cell);
+    name.forEach((nm, c) => {
+      if (!nm || nm === GLASS) return;
+      share.set(nm, (share.get(nm) || 0) + w * cell);
+      // how high up it is seen from the sides (0 its foot, 1 its top): "dark brown legs at the bottom"
+      if (k !== 1) { const h = high.get(nm) || [0, 0]; h[0] += (Math.floor(c / N) + .5) / N * cell; h[1] += cell; high.set(nm, h); }
+    });
   }
   const total = [...share.values()].reduce((x, y) => x + y, 0) || 1;
-  return [...share].map(([c, x]) => [c, x / total]).sort((a, b) => b[1] - a[1]);
+  return [...share].map(([c, x]) => { const h = high.get(c); return [c, x / total, h ? h[0] / h[1] : .5]; }).sort((a, b) => b[1] - a[1]);
 }
 
 /** Inspects actual Three.js meshes in `thing` for the colours that show (including instanceColor & vertexColors), finishes, and proportions. */
-function inspectMeshes(thing) {
+function inspectMeshes(thing, mainHex = null) {
   let glowing = false, glossy = false, metallic = false, transparent = false, hasBricks = false, meshCount = 0;
   const min = [Infinity, Infinity, Infinity], max = [-Infinity, -Infinity, -Infinity];
-  const parts = [];   // { m, e (world matrix elements), start, count, colour: (vertex index) => name }
+  const parts = [];
+  let mainKey = null;
+  const keyOfHex = new Map();   // (a recipe's colour as the spec gives it → the name it gets from its painted picture)   // (the key of the spec's first material, its main one: a guitar's face, not its dark back)   // { m, e (world matrix elements), start, count, colour: (vertex index) => name }
 
   thing?.updateMatrixWorld?.(true);
   thing?.traverse?.(m => {
@@ -208,18 +242,25 @@ function inspectMeshes(thing) {
         if (!named.has(key)) named.set(key, colourName({ r, g: g2, b }, { metal: isMetal }));
         return named.get(key);
       };
-      const base = rec ? rec.look?.colour || rec.look?.color : null;
+      // what it is made of, in a word (a recipe's: 'fabric', 'wood'; a creature's coat: 'fur', 'scales', 'feathers')
+      const coat = /coat:(\w+)/.exec(mat.name || '')?.[1] || '';
+      const stuff = rec ? MATERIAL[rname] ?? rname : coat;
+      const keyOf = c => c && c !== GLASS && stuff ? `${c}|${stuff}` : c;
+      const base = rec ? pictureColour(mat.map) || rec.look?.colour || rec.look?.color : null;
       const clear = (!rec && (/glass|window|windscreen/i.test((mat.name || '') + ' ' + (m.name || '')) || (mat.transparent && (mat.opacity ?? 1) < .85) || (mat.transmission ?? 0) > .3));
       const plain = clear ? GLASS : base ? colourName(base, { metal: isMetal }) : mat.color ? colourName(mat.color, { metal: isMetal }) : null;
       const tint = !rec && mat.color ? [mat.color.r, mat.color.g, mat.color.b] : [1, 1, 1];   // (linear: the vertex colours are multiplied by it)
       const useV = !!(vcol && mat.vertexColors), useI = !!(m.isInstancedMesh && m.instanceColor);
       for (const [e, inst] of worlds) {
-        let colour = () => plain;
+        const plainKey = keyOf(plain);
+        if (mainHex && rec && String(rec.look?.colour || '').toLowerCase() === mainHex) mainKey ??= plainKey;
+        if (rec && plainKey && plainKey !== GLASS && rec.look?.colour) keyOfHex.set(`${String(rec.look.colour).toLowerCase()}|${stuff}`, plainKey);
+        let colour = () => plainKey;
         if (!clear && (useI || useV)) colour = vi => {
           let r = tint[0], g2 = tint[1], b = tint[2];
           if (useV) { r *= vcol.getX(vi); g2 *= vcol.getY(vi); b *= vcol.getZ(vi); }
           if (useI) { const ic = m.instanceColor; r *= ic.getX(inst); g2 *= ic.getY(inst); b *= ic.getZ(inst); }
-          return nameOf(linToSrgb(r), linToSrgb(g2), linToSrgb(b));
+          return keyOf(nameOf(linToSrgb(r), linToSrgb(g2), linToSrgb(b)));
         };
         parts.push({ g, e, start: gr.start, count: Math.min(gr.count, total - gr.start), colour });
       }
@@ -246,12 +287,16 @@ function inspectMeshes(thing) {
 
   const seen = tris.length ? seenColours(tris, min, max) : [];
   // the colours that are a real part of how it looks (a twentieth of it or more), biggest first
-  const top = seen.filter(([, x], i) => i === 0 || x >= .05);
+  // (the same colour in two stuffs is one colour to the eye when naming it: shares are added for the lead)
+  const top = seen.filter(([, x], i) => i === 0 || x >= .04).map(([key, share, height]) => { const [colour, stuff = ''] = key.split('|'); return { colour, stuff, share, height }; });
   // people name a thing by its colour, not by its black or grey parts: a red fire engine with black lockers is red
   const plainName = c => NEUTRAL.some(([n]) => n === c);
-  const lead = top.findIndex(([c, x]) => !plainName(c) && x >= .2);
-  if (lead > 0 && plainName(top[0][0])) top.unshift(...top.splice(lead, 1));
-  const topColours = top.map(([c]) => c).slice(0, 3);
+  const lead = top.findIndex(l => !plainName(l.colour) && l.share >= .2);
+  if (lead > 0 && plainName(top[0].colour)) top.unshift(...top.splice(lead, 1));
+  // the maker's main material leads when a fair part of it shows (a guitar is the colour of its face)
+  const main = mainKey ? top.findIndex(l => `${l.colour}|${l.stuff}` === mainKey || l.colour === mainKey) : -1;
+  if (main > 0 && top[main].share >= .15) top.unshift(...top.splice(main, 1));
+  const topColours = top.slice(0, 4);
   let shape = '';
   if (Number.isFinite(min[0]) && max[0] > min[0]) {
     const dx = max[0] - min[0], dy = max[1] - min[1], dz = max[2] - min[2];
@@ -266,21 +311,43 @@ function inspectMeshes(thing) {
   if (transparent) finishes.push('translucent/glassy');
   if (metallic) finishes.push('metallic');
   else if (glossy) finishes.push('glossy');
-  return { topColours, seen, finishes, shape, hasBricks, meshCount };
+  return { topColours, keyOfHex, seen, finishes, shape, hasBricks, meshCount };
 }
 
-// What it is made of and its colours, as { colour, stuff, text }. Only what was really built: a builder's thing (a car, a
-// house, a creature) keeps the network's guess at its materials as spec.suggested, which is not what it is made of (the
-// network's guess for a plain car is a dull "#6090b0" blue: Reverie called most things steel blue). Those come from the
-// meshes instead, biggest first.
+// What it is made of and its colours, as { colour, stuff, text }, biggest first, from what was really built and shows
+// from outside. Not from spec.suggested: a builder's thing (a car, a house, a creature) keeps there the network's guess
+// at its materials, which is not what it is made of (for a plain car a dull "#6090b0" blue: Reverie called most things
+// steel blue). A spec's own materials are used only when there are no meshes to look at.
+const where = (l, i) => {
+  const at = l.height < .3 ? ' at the bottom' : l.height > .72 ? ' on top' : '';
+  if (i === 0) return (l.share > .55 ? 'mostly ' : '') + l.text + (l.share > .55 ? '' : at);
+  return l.text + (l.share < .1 ? at ? at + ' (small parts)' : ' (small parts)' : at);
+};
 function looksOf(spec, meshInfo) {
+  const seen = new Set(), dedupe = ls => ls.filter(l => !seen.has(l.text) && seen.add(l.text)).slice(0, 4);
+  const fromMeshes = (meshInfo?.topColours || []).map(l => ({ ...l, text: [l.colour, l.stuff && l.stuff !== l.colour ? l.stuff : ''].filter(Boolean).join(' ') }));
+  if (fromMeshes.length) {
+    const ls = dedupe(fromMeshes.filter((l, i, all) => l.stuff || !all.some((o, j) => j !== i && o.colour === l.colour && o.stuff)));
+    const out = ls.map((l, i) => ({ ...l, said: where(l, i) }));
+    // the maker's own small touches that are too small to count from outside (a teddy's red bow, its black eyes)
+    const m = spec.materials;
+    for (const x of Array.isArray(m) ? m : m && typeof m === 'object' ? Object.values(m) : []) {
+      const l = look(x);
+      if (out.length >= 5 || !l?.colour) continue;
+      // named as it shows (its painted picture), when the meshes have it
+      const hex = String((Array.isArray(x) ? x[1] : x)?.colour || '').toLowerCase();
+      const key = meshInfo.keyOfHex?.get(`${hex}|${l.stuff}`);
+      const [colour, stuff = l.stuff] = key ? key.split('|') : [l.colour, l.stuff];
+      const text = [colour, stuff && stuff !== colour ? stuff : ''].filter(Boolean).join(' ');
+      if (!out.some(o => o.text === text || (o.colour === colour && !o.stuff))) out.push({ colour, stuff, text, said: `${text} (small details)` });
+    }
+    return out;
+  }
   const m = spec.materials;
   let looks = (Array.isArray(m) ? m : m && typeof m === 'object' ? Object.values(m) : []).map(look).filter(Boolean);
   const said = spec.colour || spec.color ? colourName(spec.colour || spec.color) : null;
   if (!looks.length && said) looks = [{ colour: said, stuff: '', text: said }];
-  for (const c of meshInfo?.topColours || []) if (!looks.some(l => l.colour === c)) looks.push({ colour: c, stuff: '', text: c });
-  const seen = new Set();
-  return looks.filter(l => !seen.has(l.text) && seen.add(l.text)).slice(0, 4);
+  return dedupe(looks).map(l => ({ ...l, said: l.text }));
 }
 
 const GENERIC_KINDS = new Set(['thing', 'prop', 'object', 'item', 'mesh', 'group', 'model', 'asset']);
@@ -314,7 +381,8 @@ const styleOf = (spec, meshInfo = null, asked = '') => {
 /** A short name for the prop ("a gold dragon"), and an accurate, grounded description for Claude. */
 export function describe(thing, words, { size = null, read = null, asked = words } = {}) {
   const spec = thing?.userData?.generatedSpec || thing?.userData?.assetSpec || {};
-  const meshInfo = inspectMeshes(thing);
+  const m0 = Array.isArray(spec.materials) ? spec.materials[0] : spec.materials?.main;
+  const meshInfo = inspectMeshes(thing, Array.isArray(m0) && typeof m0[1]?.colour === 'string' ? m0[1].colour.toLowerCase() : null);
   const kind = kindOf(spec, asked);
   const looks = looksOf(spec, meshInfo);
   const style = styleOf(spec, meshInfo, asked);
@@ -338,7 +406,7 @@ export function describe(thing, words, { size = null, read = null, asked = words
   const under = underParts.length ? ' ' + underParts.join(', ') : '';
 
   let text = `${short}${under}.`;
-  if (looks.length > 1 || (looks[0] && looks[0].text !== first)) text += ` Colours & materials: ${looks.map(l => l.text).join(', ')}.`;
+  if (looks.length > 1 || (looks[0] && looks[0].text !== first)) text += ` Colours & materials: ${looks.map(l => l.said).join('; ')}.`;
   if (meshInfo.finishes.length) text += ` Finish: ${meshInfo.finishes.join(', ')}.`;
   const parts = partsOf(thing);
   if (parts.length) text += ` Visible parts: ${parts.join(', ')}.`;

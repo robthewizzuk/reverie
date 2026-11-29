@@ -263,7 +263,7 @@ const ok = (cond, msg) => { if (!cond) fail(msg); };
   // metal names only for metal: a wooden chair is brown, not bronze; a gold crown is gold
   const dw = describe(group({ thing: 'chair', materials: [['wood', { colour: '#9a6b3f' }]] }, box(.5, 1, .5, mat('#9a6b3f'))), 'a wooden chair');
   ok(/brown/.test(dw.short) && !/bronze|gold|copper/.test(dw.text), 'wood is not named after a metal: ' + dw.text);
-  ok(/gold/.test(describe(group({ thing: 'crown', materials: [['brushed', { colour: '#d4aa48' }]] }, box(.2, .1, .2, mat('#d4aa48'))), 'a crown').short), 'a gold crown is gold');
+  ok(/gold/.test(describe(group({ thing: 'crown', materials: [['brushed', { colour: '#d4aa48' }]] }, box(.2, .1, .2, Object.assign(mat('#ffffff'), { userData: { recipe: { name: 'brushed', look: { colour: '#d4aa48' } } } }))), 'a crown').short), 'a gold crown is gold');
   ok(!/peel|wood|plastic/.test(describe(group({ thing: 'banana', materials: [['peel', { colour: '#f6d64c' }]] }, box(.2, .05, .05, mat('#f6d64c'))), 'a banana').short), 'the short name is colour and thing, not its material ("a yellow peel banana")');
 
   // the colour names: greys stay grey (a white wall in cool light is not blue), steel blue only for steel blue
