@@ -53,6 +53,8 @@ export class Listener {
     this.usingLocal = false;      // true once Silero VAD + Zipformer 20M owns transcription
     this._botSpeaking = false;
     this._resumeT = null;
+    // true while Reverie's voice plays through the echo canceller (echo.js): then a phone can listen while it talks
+    this.cancelsVoice = false;
     this.onProblem = onProblem; this.onNote = onNote;
     this.firstWay = this.way = (EDGE || ANDROID) ? 2 : 0;      // index into WAYS (Edge/Android: straight to plain)
     this.fails = 0;               // failures in a row at this way
@@ -62,12 +64,12 @@ export class Listener {
       onNote: msg => this.note(msg),
       onReady: () => this._activateLocal(),
       onPartial: text => {
-        if (!this.usingLocal || !this.want || (MOBILE && this._botSpeaking)) return;
+        if (!this.usingLocal || !this.want || this.deaf) return;
         const t = norm(text);
         if (t && t !== this.text) { this.text = t; this.textAt = performance.now(); }
       },
       onFinal: text => {
-        if (!this.usingLocal || !this.want || (MOBILE && this._botSpeaking)) return;
+        if (!this.usingLocal || !this.want || this.deaf) return;
         const t = norm(text);
         this.text = '';
         if (t) this.finished(t);
@@ -80,7 +82,7 @@ export class Listener {
         if (this.want && R && (wasLocal || !this.rec)) {
           this.way = this.firstWay;
           this.fails = 0;
-          if (!(MOBILE && this._botSpeaking)) this.listen();
+          if (!this.deaf) this.listen();
         } else if (this.want && !R) {
           this.fail('broken');
         }
@@ -102,13 +104,22 @@ export class Listener {
   /** Update Reverie-specific hotwords (pet name, room items, etc.) boosted by Zipformer 20M. */
   setHotwords(words) { this._localStt?.setHotwords(words); }
 
+  /**
+   * A phone whose speaker and mic sit side by side can't tell Reverie's voice from yours, so it stops listening while
+   * Reverie talks (half duplex). Not when the voice goes through the echo canceller (echo.js) and the on-device recogniser
+   * hears our own echo-cancelled track: then it listens all the time, and you can talk over it, as on a computer.
+   */
+  get halfDuplex() { return MOBILE && !(this.cancelsVoice && this.usingLocal); }
+  /** Not listening at this moment: a half duplex phone while Reverie talks. */
+  get deaf() { return this._botSpeaking && this.halfDuplex; }
+
   /** Inform STT when Reverie is speaking: raises VAD echo guard on desktop, and pauses/hard-mutes on mobile speakerphone. */
   setBotSpeaking(on) {
     const b = !!on;
-    this._localStt?.setBotSpeaking(b, MOBILE);
+    this._localStt?.setBotSpeaking(b, this.halfDuplex);
     if (b === this._botSpeaking) return;
     this._botSpeaking = b;
-    if (!MOBILE) return;
+    if (!this.halfDuplex) return;
     clearTimeout(this._resumeT);
     if (b) {
       // Mobile half-duplex: pause browser SpeechRecognition & clear any partial/queued echo while Reverie talks
@@ -223,7 +234,7 @@ export class Listener {
 
   /** Current mic energy / neural VAD level (0..1) for instant barge-in ducking & mic pulse ring. */
   get voiceLevel() {
-    if (MOBILE && this._botSpeaking) return 0;
+    if (this.deaf) return 0;
     if (this._localStt?.active && this._localStt.ready) {
       return Math.max(this._localStt.rms, this._localStt.vadProb * .22);
     }
@@ -237,7 +248,7 @@ export class Listener {
 
   /** True when Silero VAD (or RMS fallback before models load) detects human speech. */
   get speakingNow() {
-    if (MOBILE && this._botSpeaking) return false;
+    if (this.deaf) return false;
     if (this._localStt?.active && this._localStt.ready) return this._localStt.speaking;
     return this.voiceLevel > .045;
   }
@@ -277,7 +288,7 @@ export class Listener {
   }
 
   listen() {
-    if (this.usingLocal || !R || (MOBILE && this._botSpeaking)) return this.listening;
+    if (this.usingLocal || !R || this.deaf) return this.listening;
     const way = WAYS[this.way], rec = new R(), t0 = performance.now();
     let audio = false, heard = false, empty = 0;
     rec.lang = this.language; rec.continuous = way !== 'one at a time'; rec.interimResults = true; rec.maxAlternatives = 1;

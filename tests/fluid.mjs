@@ -82,6 +82,7 @@ await wait(900);                        // (settled: a turn has started)
 await page.evaluate(() => window.__heard('can you make me a blue teapot'));
 await wait(300);
 await page.evaluate(() => window.__heard('can you make me a blue teapot', true));
+await wait(400);   // (the next frame takes the final: before it, the turn it stopped looks quiet)
 await quiet(); await wait(500);
 s = (await said()).slice(n0);
 if (s.length === 1 && /can you make me a blue teapot/.test(s[0])) ok('a pause mid-sentence is one question: ' + JSON.stringify(s[0].slice(0, 60)));
@@ -115,9 +116,49 @@ else fail('lines were ' + JSON.stringify(lines));
 n0 = (await said()).length;
 failNext = 1;
 await page.evaluate(() => window.__heard('hello little friend', true));
+await wait(400);   // (as above: the final is taken on the next frame)
 await quiet(); await wait(300);
 const last = await page.evaluate(() => JSON.stringify(window.__reverie.brain.history.at(-1)));
-if (/fuzzy/.test(last) || !/assistant/.test(last)) fail('the dropped connection showed: ' + last.slice(0, 200)); else ok('a dropped connection was tried again, unseen');
+if (/fuzzy/.test(last) || !/assistant/.test(last)) fail('the dropped connection showed: ' + last.slice(-300)); else ok('a dropped connection was tried again, unseen');
+
+// 6. conversation mode: "mm-hm" while it talks is listening, not a turn; it carries on
+const LONG = 'Once upon a time a small round creature lived in a cosy workshop corner, making teapots and dragons and paper boats for anyone who came by to visit.';
+await quiet(); await wait(300);
+n0 = (await said()).length;
+await page.evaluate(t => window.__reverie.brain.speak(t), LONG);
+await page.waitForFunction(() => window.__reverie.brain.speaking, null, { timeout: 5000 });
+await wait(800);
+await page.evaluate(() => window.__heard('mm hmm', true));
+await wait(1200);
+const still = await page.evaluate(() => window.__reverie.brain.speaking);
+if (still && (await said()).length === n0) ok('"mm hmm" while it talks: it carries on, and no new turn'); else fail(`"mm hmm" stopped it (speaking ${still}, turns ${(await said()).length - n0})`);
+
+// 7. talking over it stops it, and the next turn says how far it got
+await page.evaluate(() => window.__heard('wait can we do a blue teapot instead', true));
+await page.waitForFunction(() => !window.__reverie.brain.speaking, null, { timeout: 3000 }).then(() => ok('talking over it stopped its voice'), () => fail('it kept talking over them'));
+await page.waitForFunction(n => window.__reverie.brain.history.filter(m => m.role === 'user' && typeof m.content === 'string').length > n, n0, { timeout: 5000 }).catch(() => {});
+const over = await page.evaluate(() => window.__reverie.brain.history.filter(m => m.role === 'user' && typeof m.content === 'string').at(-1)?.content || '');
+const m7 = /\(They talked over you: you got as far as "…([^"]*)" and never said: "([^"]*)"/.exec(over);
+if (m7 && LONG.includes(m7[1]) && LONG.endsWith(m7[2]) && LONG.indexOf(m7[1]) + m7[1].length < LONG.length - m7[2].length + 2) ok(`the next turn says where it was cut: "…${m7[1].slice(-30)}" | "${m7[2].slice(0, 30)}…"`);
+else if (/\(They talked over you before you said/.test(over)) ok('the next turn says what it never said (cut before its first word was heard)');
+else fail('no note of where it was cut off: ' + over.slice(-260));
+await quiet(); await wait(300);
+
+// 8. a "yeah" said as it asks something is the answer to it
+n0 = (await said()).length;
+await page.evaluate(() => window.__reverie.brain.speak('Shall we play a game of chess together?'));
+await page.waitForFunction(() => window.__reverie.brain.speaking, null, { timeout: 5000 });
+await wait(600);
+await page.evaluate(() => window.__heard('yeah', true));
+await page.waitForFunction(n => window.__reverie.brain.history.filter(m => m.role === 'user' && typeof m.content === 'string').length > n, n0, { timeout: 15000 })
+  .then(async () => { const t = (await said()).at(-1); if (/yeah/.test(t)) ok('"yeah" as it asked a question was taken as the answer'); else fail('took something else: ' + t); },
+    () => fail('"yeah" said as it asked a question was lost'));
+await quiet(); await wait(300);
+
+// 9. one mode: the mic button shows whose turn it is, and its own voice goes through the echo canceller (Chromium)
+const conv = await page.evaluate(() => ({ state: window.__reverie.talk.state, echo: window.__reverie.talk.echo }));
+if (conv.state === 'listening') ok('back to listening after its turn'); else fail('state after its turn: ' + conv.state);
+if (conv.echo.live) ok('its voice plays through the echo canceller'); else fail('its voice is not echo cancelled: ' + conv.echo.why);
 
 if (errors.length) fail('page errors: ' + errors.join(' | '));
 const timing = logs.filter(l => /taken .* first words/.test(l));
