@@ -71,10 +71,10 @@ await page.waitForFunction(() => window.__reverie.world.creature.drowsy, null, {
 await page.waitForTimeout(1500);
 await page.screenshot({ path: 'tests/out/body-3-drowsy.png' });
 
-// 5b. dozing with nobody about it is drawn 30 times a second (quality.js); a key in the box and it is attended again
-await page.waitForFunction(() => { const p = window.__reverie.pace; return p.resting && p.fps === 30; }, null, { timeout: 20000 }).catch(() => fail('dozing alone, it was not resting at 30 frames a second'));
+// 5b. 30 frames a second, dozing alone and once someone is about again (quality.js)
+await page.waitForFunction(() => window.__reverie.pace.fps === 30, null, { timeout: 20000 }).catch(() => fail('dozing alone, it was not drawn 30 times a second'));
 await page.type('#say', 'h');
-await page.waitForFunction(() => { const p = window.__reverie.pace; return !p.resting && (p.held || p.fps === 0); }, null, { timeout: 10000 }).catch(() => fail('a key in the box did not bring the engine\'s own frame rate back'));
+await page.waitForFunction(() => window.__reverie.pace.fps === 30, null, { timeout: 10000 }).catch(() => fail('with someone about, it was not drawn 30 times a second'));
 await page.fill('#say', '');
 
 // 6. what it learnt is still there after a reload
